@@ -111,6 +111,15 @@ class CameraOverlayResult:
 # pyrender wrapper
 # ---------------------------------------------------------------------------
 
+def _egl_device_count() -> int:
+    """Number of EGL devices the driver enumerates; 0 when it cannot tell."""
+    try:
+        from pyrender.platforms import egl
+        return len(egl.query_devices())
+    except Exception:
+        return 0
+
+
 def _create_offscreen_renderer(pyrender, width: int, height: int):
     """OffscreenRenderer with EGL device fallback.
 
@@ -125,12 +134,14 @@ def _create_offscreen_renderer(pyrender, width: int, height: int):
         viewport_width=width, viewport_height=height, point_size=1.0)
     try:
         return make()
-    except Exception:
+    except Exception as e:
         if (os.environ.get("PYOPENGL_PLATFORM") != "egl"
                 or "EGL_DEVICE_ID" in os.environ):
             raise
-    last_exc: Optional[Exception] = None
-    for dev in range(1, 8):
+        last_exc: Exception = e
+    # Probe every enumerated device: mesa lists all GPUs before its software
+    # renderer, so on an 8-GPU node the working device is id 8 or later.
+    for dev in range(1, _egl_device_count()):
         os.environ["EGL_DEVICE_ID"] = str(dev)
         try:
             renderer = make()

@@ -244,6 +244,11 @@ def run_visualization(
                 "overlay rendered: %d/%d videos in %.2fs",
                 len(overlay_paths), len(overlay_cams), time.perf_counter() - t,
             )
+            if motions and not overlay_paths:
+                raise RuntimeError(
+                    f"overlay rendering produced no video for any of the {len(overlay_cams)} "
+                    "requested cameras (see the camera warnings above); scene.rrd is written. "
+                    "Fix the renderer (EGL/OpenGL) or pass --skip-overlay.")
 
     # ---- Preview collage ----------------------------------------------
     if not overlay_paths:
