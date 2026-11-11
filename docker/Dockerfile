@@ -56,6 +56,12 @@ RUN apt-get update && \
         libsm6 libxext6 && \
     rm -rf /var/lib/apt/lists/*
 
+# glvnd vendor file for the host's libEGL_nvidia: older apptainer releases bind the
+# library under --nv but not this file, and EGL then falls back to mesa.
+RUN mkdir -p /usr/share/glvnd/egl_vendor.d && \
+    printf '{"file_format_version": "1.0.0", "ICD": {"library_path": "libEGL_nvidia.so.0"}}\n' \
+        > /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+
 # micromamba — smallest way to get a pinned Python 3.11 with conda-forge.
 RUN mkdir -p /opt/micromamba && \
     curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest \

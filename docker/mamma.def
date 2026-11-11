@@ -60,6 +60,11 @@ From: nvidia/cuda:12.4.1-devel-ubuntu22.04
         libgl1 libglib2.0-0 libegl1 libgles2 libglvnd0 \
         libsm6 libxext6
     rm -rf /var/lib/apt/lists/*
+    # glvnd vendor file for the host's libEGL_nvidia: older apptainer releases bind the
+    # library under --nv but not this file, and EGL then falls back to mesa.
+    mkdir -p /usr/share/glvnd/egl_vendor.d
+    printf '{"file_format_version": "1.0.0", "ICD": {"library_path": "libEGL_nvidia.so.0"}}\n' \
+        > /usr/share/glvnd/egl_vendor.d/10_nvidia.json
 
     # micromamba
     mkdir -p /opt/micromamba
