@@ -369,11 +369,15 @@ def process_seq(
                 cam = os.path.basename(p).split(".")[0]
                 npz_by_cam[cam] = p
 
+            # Lens model of the raw frames, for consumers that project into them
+            # (identity repair) and for --undistort; undistortion stays opt-in.
+            keys = ('cam_int', 'cam_ext', 'cam_img_h', 'cam_img_w',
+                    'distortion_model', 'distortion_coeffs', 'vicon_radial_2')
             for cd in cam_data_list:
                 cam = str(cd['cam_name'])
                 if cam in npz_by_cam:
                     npz_data = load_npz_as_dict(npz_by_cam[cam])
-                    for key in ('cam_int', 'cam_ext', 'cam_img_h', 'cam_img_w'):
+                    for key in keys:
                         if key in npz_data:
                             cd[key] = npz_data[key]
                     _log("INFO", f"  {cam}: calibration injected from NPZ.")

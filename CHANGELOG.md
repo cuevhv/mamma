@@ -40,6 +40,7 @@
 - Long-clip memory is bounded automatically: decoded frames offload to host RAM, and past 1500 frames the memory bank offloads and frame loading turns lazy (`sam.offload_state_to_cpu` / `sam.lazy_frame_loading`, both `auto`).
 - Faster mask export: overlays are drawn only inside each mask's bounding box (about 35% shorter ma_masks runs on the measured clips, byte-identical outputs).
 - `--calibration` adds epipolar calibration in `--videos_dir` / `--images_root_dir` modes, and `--undistort` falls back to the per-camera distortion in the ma_cap NPZ when no calibration file is given.
+- `--undistort` with `--videos_dir` and `--ma_cap_dir` now undistorts: the NPZ lens model was not passed on, so it did nothing. The identity repair also uses that lens model, as in the other input modes.
 - Overlay videos (`masked_outputs.mp4`) and the collage keep every frame at the export frame rate; they were written at 25 fps and dropped about one frame in six.
 - Image-folder input: frames named without zero padding (`1.jpg`, `2.jpg`, `10.jpg`) are ordered numerically in ma_cap, ma_masks and ma_vis, the same as the SAM frame loader; before, ma_cap's lexicographic order could attach masks to the wrong frame.
 - Multi-person gallery-lookup fix; `sam3_prompt` uses its own SAM3 detector and no longer loads a box detector.
