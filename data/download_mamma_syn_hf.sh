@@ -17,7 +17,7 @@
 #   bash data/download_mamma_syn_hf.sh --singles                    # single-person datasets
 #   bash data/download_mamma_syn_hf.sh --hands                      # hand datasets
 #   bash data/download_mamma_syn_hf.sh --interactions --singles     # combine
-#   bash data/download_mamma_syn_hf.sh --all                        # everything (~6.0 TiB)
+#   bash data/download_mamma_syn_hf.sh --all                        # everything (~6.5 TiB)
 #   bash data/download_mamma_syn_hf.sh --hands --dry-run            # show what would download
 #   bash data/download_mamma_syn_hf.sh --help
 #
@@ -49,10 +49,10 @@ usage() {
     echo "At least one dataset group is required."
     echo ""
     echo "Dataset groups:"
-    echo "  --interactions  Harmony4D, Inter-X, InteractionCouple, LatinDance10 (~2.71 TiB)"
-    echo "  --singles       BEDLAM, MoYo (~2.67 TiB)"
-    echo "  --hands         InterHand (~0.638 TiB)"
-    echo "  --all           All of the above (~6.0 TiB)"
+    echo "  --interactions  Harmony4D, Hi4D, Inter-X, InteractionCouple, LatinDance10 (~3.14 TiB)"
+    echo "  --singles       BEDLAM, MoYo (~2.68 TiB)"
+    echo "  --hands         InterHand, SignAvatars (~0.69 TiB)"
+    echo "  --all           All of the above (~6.5 TiB)"
     echo ""
     echo "Options:"
     echo "  --output DIR    Output directory (default: <repo>/data/mammasyn)"
@@ -90,6 +90,8 @@ fi
 
 INTERACTIONS_DATASETS=(
     harmony4d_train_1_NC_200_00_contact
+    hi4d_1_NC_200_00_contact
+    hi4d_1_NC_200_01_contact
     inter-x_train_close_1_NC_200_00_contact
     inter-x_train_close_1_NC_200_01_contact
     inter-x_train_close_1_NC_200_02_contact
@@ -110,6 +112,7 @@ SINGLES_DATASETS=(
 HANDS_DATASETS=(
     interhand_2-6_NC_200_00
     interhand_2-6_NC_200_01
+    sign_avatars_4-6_NC_200_00
 )
 
 HF_REPO="Intelligent-Systems/MammaSyn"

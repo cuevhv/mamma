@@ -158,10 +158,10 @@ bash data/download_mamma_eval.sh --gt --masks --markers --ioi 01 02 03
 
 Synthetic SMPL-X renders (WebDataset `.tar` shards), grouped as:
 
-- `--interactions`: Harmony4D, Inter-X, InteractionCouple, LatinDance10 (~2.71 TiB)
-- `--singles`: BEDLAM, MoYo (~2.67 TiB)
-- `--hands`: InterHand (~0.64 TiB)
-- `--all`: all of the above (~6.0 TiB)
+- `--interactions`: Harmony4D, Hi4D, Inter-X, InteractionCouple, LatinDance10 (~3.14 TiB)
+- `--singles`: BEDLAM, MoYo (~2.68 TiB)
+- `--hands`: InterHand, SignAvatars (~0.69 TiB)
+- `--all`: all of the above (~6.5 TiB)
 
 #### Default: Hugging Face
 

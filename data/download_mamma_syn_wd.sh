@@ -38,9 +38,9 @@ usage() {
     echo "At least one dataset group is required."
     echo ""
     echo "Dataset groups:"
-    echo "  --interactions  Harmony4D, Inter-X, InteractionCouple, LatinDance10"
+    echo "  --interactions  Harmony4D, Hi4D, Inter-X, InteractionCouple, LatinDance10"
     echo "  --singles       BEDLAM, MoYo"
-    echo "  --hands         InterHand"
+    echo "  --hands         InterHand, SignAvatars"
     echo "  --all           All of the above"
     echo ""
     echo "Options:"
@@ -74,6 +74,8 @@ fi
 
 INTERACTIONS_DATASETS=(
     harmony4d_train_1_NC_200_00_contact
+    hi4d_1_NC_200_00_contact
+    hi4d_1_NC_200_01_contact
     inter-x_train_close_1_NC_200_00_contact
     inter-x_train_close_1_NC_200_01_contact
     inter-x_train_close_1_NC_200_02_contact
@@ -94,6 +96,7 @@ SINGLES_DATASETS=(
 HANDS_DATASETS=(
     interhand_2-6_NC_200_00
     interhand_2-6_NC_200_01
+    sign_avatars_4-6_NC_200_00
 )
 
 # Build the list of datasets to download

@@ -422,9 +422,9 @@ def _expand_eval(sel: dict) -> list[tuple[str, str]]:
 # ── MammaSyn (training webdataset) ────────────────────────────────
 
 _SYN_GROUPS = (
-    ("interactions", "Interactions (Harmony4D, Inter-X, …)", "INTERACTIONS_DATASETS"),
-    ("singles",      "Singles (BEDLAM, MoYo)",               "SINGLES_DATASETS"),
-    ("hands",        "Hands (InterHand)",                    "HANDS_DATASETS"),
+    ("interactions", "Interactions (Harmony4D, Hi4D, Inter-X, …)", "INTERACTIONS_DATASETS"),
+    ("singles",      "Singles (BEDLAM, MoYo)",                     "SINGLES_DATASETS"),
+    ("hands",        "Hands (InterHand, SignAvatars)",             "HANDS_DATASETS"),
 )
 
 
