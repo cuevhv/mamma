@@ -70,5 +70,5 @@ python -m inference submit-remote --profile my-cluster \
 ```
 
 `--dry-run` builds the DAG on the cluster without submitting it. With ma_masks camera fan-out
-(`ma_masks.fanout_cameras`), each camera runs as its own cluster job and a final job runs the rig vote
+(`ma_masks.fanout_cameras`), each camera runs as its own cluster job and a final job runs the identity repair
 and the collage.

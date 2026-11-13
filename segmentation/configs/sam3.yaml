@@ -155,15 +155,16 @@ masks:
   # (sam3_prompt always uses track-then-match by construction, regardless of this.)
   cross_camera_strategy: auto
 
-  # Identity repair (post-process, core/rig_vote.py; CLI: --rig_vote): after all
-  # cameras finish, every calibrated camera labels a voxel grid with its masks
-  # and each camera is checked against the vote of the others; whole-camera
-  # mislabels, mid-sequence swaps and takeovers are relabeled in the mask
-  # entries (masks.zip or loose PNGs), and those cameras' overlays are redrawn.
-  # Runs for 2 to 6 subjects with at least 5 cameras with masks. auto (default: on with >= rig_vote_min_cameras
-  # calibrated cameras) | false | true.
-  rig_vote: auto
-  rig_vote_min_cameras: 12
+  # Identity repair (post-process, core/identity_sync.py; CLI: --identity_repair):
+  # after all cameras finish, each calibrated camera's masks are compared with
+  # the other cameras' masks of the same bodies in 3D; mid-sequence swaps and
+  # whole-camera mislabels are relabeled in the mask entries (masks.zip or loose
+  # PNGs), a renamed group the evidence does not back loses its masks for that
+  # stretch, and those cameras' overlays are redrawn. Runs for 2 to 6 subjects
+  # with more cameras than subjects. auto (default: on with >=
+  # identity_repair_min_cameras calibrated cameras) | false | true.
+  identity_repair: auto
+  identity_repair_min_cameras: 5
 
   # Seed selection for track_then_match seeds EVERY detected person on the seed frame
   # and lets the cross-camera remap prune surplus by identity (CLIP + epipolar), instead

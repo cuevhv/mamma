@@ -1,10 +1,10 @@
-"""Overlays follow the rig-vote relabel (process_sequence finalize).
+"""Overlays follow the identity repair (process_sequence finalize).
 
 The tracker's own overlay writer (``_build_masks_from_remap``) produces the
-masks and overlays of a tiny two-camera sequence; a rig vote is simulated on
-camera A by renaming its mask entries and writing its report. The redrawn
-overlays of A must equal what the tracker writes for the post-vote ids, and
-camera B must stay byte-identical.
+masks and overlays of a tiny two-camera sequence; an identity repair is
+simulated on camera A by renaming its mask entries and writing its report. The
+redrawn overlays of A must equal what the tracker writes for the repaired ids,
+and camera B must stay byte-identical.
 """
 import json
 import os
@@ -13,7 +13,7 @@ import time
 import cv2
 import numpy as np
 
-from core import rig_vote
+from core import identity_sync
 from core.frame_source import frame_source_from_cam_data
 from core.pipeline import SegmentMultipleFrames, _overlay_half_color
 from process_sequence import _rerender_relabeled_overlays
@@ -70,15 +70,14 @@ def _video(path):
     return out
 
 
-def _vote_on_a(seq):
-    """Tracker overlays predate the vote; the vote renames A's masks and reports."""
+def _repair_a(seq):
+    """Tracker overlays predate the repair; the repair renames A's masks and reports."""
     old = time.time() - 100
     for p in seq.glob("*/masked_outputs/*"):
         os.utime(p, (old, old))
-    # Rig vote on camera A: rename the mask entries and write its report.
-    rig_vote.permute_mask_ids(str(seq / "A" / "masks"), SWAP)
-    with open(seq / "A" / "rig_vote_report.json", "w") as fh:
-        json.dump([{"start": 1, "end": 2, "new_ids": [2, 1]}], fh)
+    identity_sync.rewrite_mask_entries(str(seq / "A" / "masks"), SWAP)
+    with open(seq / "A" / identity_sync.REPORT_NAME, "w") as fh:
+        json.dump({"relabeled": [{"start": 1, "end": 2, "new_ids": [2, 1]}], "dropped": []}, fh)
 
 
 def _sequence(tmp_path):
@@ -87,7 +86,7 @@ def _sequence(tmp_path):
     cams = [_cam(tmp_path, "A", 100), _cam(tmp_path, "B", 150)]
     for cd in cams:
         _track(seg, cd, seq / str(cd["cam_name"]))
-    _vote_on_a(seq)
+    _repair_a(seq)
     return seq, seg, cams
 
 
@@ -111,7 +110,7 @@ def test_relabeled_camera_overlays_follow_new_ids(tmp_path):
     for f in (1, 2):
         assert a_after[f"frame_{f:04d}.jpg"] != a_before[f"frame_{f:04d}.jpg"]
 
-    # Identical to the tracker's overlays for the post-vote ids.
+    # Identical to the tracker's overlays for the repaired ids.
     ref = tmp_path / "ref"
     _track(_segmenter(EXPORTS), cams[0], ref, swapped=(1, 2))
     ref_files = _files(ref / "masked_outputs")
@@ -142,7 +141,7 @@ def test_trimmed_run_uses_the_tracker_frame_range(tmp_path):
     trimmed = seg._apply_frame_range(cd, None)[0]
     seq = tmp_path / "seq"
     _track(seg, trimmed, seq / "A")
-    _vote_on_a(seq)
+    _repair_a(seq)
     _rerender_relabeled_overlays(seg, str(seq), [cd])
     _track(seg, trimmed, tmp_path / "ref", swapped=(1, 2))
     got, want = _files(seq / "A" / "masked_outputs"), _files(tmp_path / "ref" / "masked_outputs")
@@ -158,7 +157,7 @@ def test_failed_redraw_keeps_tracker_overlays(tmp_path):
         os.remove(str(p))
     _rerender_relabeled_overlays(seg, str(seq), cams)
     assert _files(a_out) == before
-    assert not (seq / "A" / "masked_outputs.rigvote_tmp").exists()
+    assert not (seq / "A" / "masked_outputs.repair_tmp").exists()
 
 
 def test_no_report_is_a_noop(tmp_path):

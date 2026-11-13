@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from core.rig_vote import permute_mask_ids
+from core.identity_sync import rewrite_mask_entries
 from core.mask_archive import ARCHIVE_NAME, MaskArchiveReader, MaskArchiveWriter
 
 
@@ -98,11 +98,11 @@ def test_packed_wins_over_loose(tmp_path):
     r.close()
 
 
-def test_rig_vote_relabel_packed(tmp_path):
+def test_identity_repair_relabel_packed(tmp_path):
     d = str(tmp_path / "masks")
     masks = _write_archive(d, frames=range(4), pids=(1, 2))
-    renamed = permute_mask_ids(d, {1: (1, 0), 2: (1, 0)})
-    assert renamed == 4                      # 2 frames x 2 ids swapped
+    renamed, removed = rewrite_mask_entries(d, {1: (1, 0), 2: (1, 0)})
+    assert (renamed, removed) == (4, 0)      # 2 frames x 2 ids swapped
     r = MaskArchiveReader(d)
     for f in (1, 2):                         # swapped inside the segment
         np.testing.assert_array_equal(r.read(_name(f, 1)), masks[(f, 2)])

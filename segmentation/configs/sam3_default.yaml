@@ -142,11 +142,11 @@ masks:
   # auto (default) | track_then_match | match_then_track. See configs/sam3.yaml.
   cross_camera_strategy: auto
 
-  # Identity repair after all cameras finish (core/rig_vote.py; CLI: --rig_vote).
-  # auto (default: on with >= rig_vote_min_cameras calibrated cameras) | false |
-  # true. See configs/sam3.yaml.
-  rig_vote: auto
-  rig_vote_min_cameras: 12
+  # Identity repair after all cameras finish (core/identity_sync.py; CLI:
+  # --identity_repair). auto (default: on with >= identity_repair_min_cameras
+  # calibrated cameras) | false | true. See configs/sam3.yaml.
+  identity_repair: auto
+  identity_repair_min_cameras: 5
 
   # Safety ceiling on the people seeded per non-init camera under
   # track_then_match (logged when hit).

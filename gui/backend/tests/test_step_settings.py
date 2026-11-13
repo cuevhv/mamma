@@ -45,14 +45,14 @@ def _ma_masks_setting(setting_id):
     return next(s for s in step_settings.build_settings()["ma_masks"] if s["id"] == setting_id)
 
 
-def test_rig_vote_choices_match_argparse():
-    """The rig-vote select offers exactly the values --rig_vote accepts, and
+def test_identity_repair_choices_match_argparse():
+    """The identity-repair select offers exactly the values --identity_repair accepts, and
     Auto (the config default) emits no token."""
-    s = _ma_masks_setting("rig_vote")
-    assert s["target"] == {"kind": "flag", "flag": "--rig_vote", "valued": True}
+    s = _ma_masks_setting("identity_repair")
+    assert s["target"] == {"kind": "flag", "flag": "--identity_repair", "valued": True}
     assert s["default"] == "auto" and s["omitWhenDefault"] is True
     hint = next(f["valueHint"] for f in help_cache.get_flags("ma_masks")["flags"]
-                if f["name"] == "--rig_vote")
+                if f["name"] == "--identity_repair")
     assert hint == "{auto,true,false}"
     assert [c["value"] for c in s["choices"]] == hint.strip("{}").split(",")
 
@@ -101,13 +101,13 @@ def _last_value(argv, flag):
 
 
 @pytest.mark.parametrize("value", ["true", "false"])
-def test_rig_vote_reaches_local_run_and_fanout_finalize(monkeypatch, tmp_path, value):
-    """The GUI's ``--rig_vote <value>`` token reaches a local run and the
+def test_identity_repair_reaches_local_run_and_fanout_finalize(monkeypatch, tmp_path, value):
+    """The GUI's ``--identity_repair <value>`` token reaches a local run and the
     fan-out finalize cell, while per-camera cells keep it off."""
-    flags = ["--sam_version sam2", f"--rig_vote {value}"]  # as the settings widget writes them
-    assert _last_value(_ma_masks_argv(monkeypatch, tmp_path, flags), "--rig_vote") == value
+    flags = ["--sam_version sam2", f"--identity_repair {value}"]  # as the settings widget writes them
+    assert _last_value(_ma_masks_argv(monkeypatch, tmp_path, flags), "--identity_repair") == value
     cell = _ma_masks_argv(monkeypatch, tmp_path, flags,
-                          "--cam_names IOI_01 IOI_09 --cam_init IOI_01 --rig_vote false --skip_collage")
-    assert _last_value(cell, "--rig_vote") == "false"
+                          "--cam_names IOI_01 IOI_09 --cam_init IOI_01 --identity_repair false --skip_collage")
+    assert _last_value(cell, "--identity_repair") == "false"
     final = _ma_masks_argv(monkeypatch, tmp_path, flags, "--cam_init IOI_01")
-    assert _last_value(final, "--rig_vote") == value
+    assert _last_value(final, "--identity_repair") == value

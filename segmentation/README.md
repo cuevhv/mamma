@@ -71,8 +71,8 @@ mask-continuity gate removes short teleports and duplicate stretches. Except for
 `sam3_prompt`, one person tracked under two ids is unified and single-frame mask
 islands are dropped. With `configs/sam2.yaml`, collapse recovery also re-detects a
 person lost to a tracker takeover and re-tracks only that stretch. After all
-cameras finish, the [rig vote](#identity-repair-rig-vote) repairs remaining
-per-camera identity errors on calibrated rigs of 12 or more cameras.
+cameras finish, the [identity repair](#identity-repair) fixes remaining
+per-camera identity errors on calibrated rigs of 5 or more cameras.
 
 > **Note**: Identity errors these steps miss, for example a long swap under severe occlusion on a small rig, are
 > not corrected in ma_masks. In practice, their impact is often mitigated in the downstream **multi-view SMPL-X
@@ -100,12 +100,12 @@ make the step more robust and cover more use cases. **Default** = always on, **a
 | Split-body sweep, island drop | Unifies one person tracked under two ids; drops single-frame mask islands | default (not `sam3_prompt`) | none |
 | Re-acquisition | Re-tracks stretches where the cleanup left a person without a mask, from a fresh tracker start where the detector sees someone no mask covers | default (not `sam3_prompt`) | `masks.reacquire_lost_people` |
 | Non-overlapping memory | The SAM3 tracker remembers each pixel for one person only, so an id cannot slide onto a partner in contact | default (`sam3`, `sam3_prompt_light`) | `sam.non_overlap_memory` |
-| Rig vote | Repairs per-camera identity errors by voting across the calibrated rig | auto (12 or more calibrated cameras, 2 to 6 people) | `--rig_vote`, `masks.rig_vote`, `masks.rig_vote_min_cameras` |
+| Identity repair | Repairs per-camera identity errors against the rest of the calibrated rig | auto (5 or more calibrated cameras, 2 to 6 people) | `--identity_repair`, `masks.identity_repair`, `masks.identity_repair_min_cameras` |
 | Packed masks | One `masks.zip` per camera instead of thousands of PNG files | default | `--png` for loose PNGs |
 | Lazy frame loading | Loads frames on demand, with decode-ahead prefetch, to bound host RAM | auto (1500 frames or more) | `sam.lazy_frame_loading` |
 | Memory-state pruning | Bounds SAM2 memory on very long clips | opt-in | `sam.prune_memory_state` |
 | Calibration for video / image input | `--calibration` adds epipolar geometry when frames come from videos or image folders; `--undistort` falls back to the NPZ distortion | opt-in | `--calibration`, `--undistort` |
-| Camera fan-out | One cluster job per camera; the rig vote and collage run once at the end | opt-in (cluster runs) | `ma_masks.fanout_cameras` in the run config |
+| Camera fan-out | One cluster job per camera; the identity repair and collage run once at the end | opt-in (cluster runs) | `ma_masks.fanout_cameras` in the run config |
 | Failure handling | A failing camera is reported and the run exits non-zero; resume caches are written atomically; a broken GPU stops the run instead of falling back to the CPU | default | none |
 
 ## Performance & which mode to choose
@@ -289,8 +289,8 @@ masks:
   tiny_tracklet_min_area_ratio: 0.005  # min mask area as fraction of image
   tiny_tracklet_min_frame_ratio: 0.2   # discard if small on >80% of frames
   cross_camera_strategy: auto      # auto | track_then_match | match_then_track
-  rig_vote: auto                   # identity repair: auto | true | false
-  rig_vote_min_cameras: 12         # calibrated cameras needed for auto
+  identity_repair: auto            # identity repair: auto | true | false
+  identity_repair_min_cameras: 5   # calibrated cameras needed for auto
   max_seed_tracklets: 20           # ceiling on people seeded per non-init camera
 
 sam:
@@ -305,27 +305,44 @@ sam3_tracking:
   max_trk_keep_alive: 60
 ```
 
-### Identity repair (rig vote)
+### Identity repair
 
-After all cameras are segmented, a rig vote repairs identity errors across the
-calibrated rig: every camera's masks label a voxel grid of the capture volume,
-each camera is checked against the vote of the other cameras, and per-camera
-errors are relabeled, from a camera mislabeled for the whole clip to a swap
-after two people touch. It relabels the mask entries only (inside `masks.zip`,
-or the loose PNGs) and writes `rig_vote_report.json` per relabeled camera plus
-`rig_vote_summary.json`. The overlays of relabeled cameras, and so the collage,
-are redrawn from the repaired masks; `masks.npy` keeps the tracked ids. ma_2d
-reads the repaired masks.
+After all cameras are segmented, the identity repair fixes identity errors
+across the calibrated rig. Each camera's masks are compared in 3D with the
+other cameras' masks of the same bodies, so the cameras agree on who is who
+frame by frame. Where they disagree, each camera's own tracking decides which
+camera made the mistake (for example its masks crossing over during a contact),
+and only that camera is relabeled, from a swap after two people touch to a
+camera mislabeled for the whole clip. A renamed person the evidence does not
+clearly back loses its masks for that stretch instead: a missing mask harms
+ma_2d and ma_3d less than a wrongly named one.
+
+It renames and deletes mask entries only (inside `masks.zip`, or the loose
+PNGs) and writes `identity_repair_report.json` per changed camera plus
+`identity_repair_summary.json`. The overlays of changed cameras, and so the
+collage, are redrawn from the repaired masks; `masks.npy` keeps the tracked
+ids. ma_2d reads the repaired masks.
 
 | Key under `masks:` | CLI override | Default |
 |---|---|---|
-| `rig_vote` | `--rig_vote auto/true/false` | `auto`: on with at least `rig_vote_min_cameras` calibrated cameras |
-| `rig_vote_min_cameras` | none | `12` |
+| `identity_repair` | `--identity_repair auto/true/false` | `auto`: on with at least `identity_repair_min_cameras` calibrated cameras |
+| `identity_repair_min_cameras` | none | `5` |
 
-It handles 2 to 6 people and needs at least 5 cameras with masks; with fewer
-cameras the voxel vote is too ambiguous to trust, and the tracking stands as
-is. `true` runs it on any calibrated rig that meets those limits. On a camera
-fan-out it runs once, in the finalize cell.
+It handles 2 to 6 people and needs more cameras with masks than people; with
+fewer cameras the 3D evidence is too ambiguous to trust, and the tracking
+stands as is. `true` runs it on any calibrated rig that meets those limits. On
+a camera fan-out it runs once, in the finalize cell. Rerunning it on masks it
+already repaired does nothing.
+
+Known limit: on small rigs (about 5 cameras) the repair can make an error of
+its own during a long close hold, when one person is nearly hidden in several
+cameras. One camera may then get two people's labels exchanged for the length
+of the hold although the tracking was right. This is rare, and at these camera
+counts the repair removes far more wrong labels than it adds. For close partner
+dancing on a small rig, check the collage at the frame ranges listed in
+`identity_repair_report.json`, or pass `--identity_repair false` to keep the
+tracking as is. Below 5 calibrated cameras `auto` leaves the tracking as is:
+the repair is validated from 5 cameras up.
 
 ### Overriding from the CLI
 
@@ -341,7 +358,7 @@ editing the YAML:
   (`matching.detector`, `matching.detector_checkpoint`).
 - `--cross-camera-strategy auto|track_then_match|match_then_track`: overrides
   `masks.cross_camera_strategy`.
-- `--rig_vote auto|true|false`: overrides `masks.rig_vote`.
+- `--identity_repair auto|true|false`: overrides `masks.identity_repair`.
 - `--png`: write loose PNG masks instead of `masks.zip` (`masks.export_png`).
 
 ## Output
@@ -353,7 +370,7 @@ editing the YAML:
     subject_feature_bank.npy     # cached CLIP feature bank
     initialize/                  # init-camera subject initialization visuals
     videos/collage.mp4           # all cameras' overlays side by side
-    rig_vote_summary.json        # identity repair summary (when the rig vote runs)
+    identity_repair_summary.json # identity repair summary (when it runs)
     cross_camera_summary/        # per-person cross-camera images (--debug_crop_summary)
     <camera>/
         masks/masks.zip          # per-frame per-person masks (loose PNGs with --png)
@@ -362,7 +379,7 @@ editing the YAML:
         anchor_visualizations/   # seed-frame prompt visuals
         anchor_report.json       # anchor prompts (legacy match_then_track only)
         pre_remap/               # raw SAM3 IDs before remapping (sam3_prompt)
-        rig_vote_report.json     # identity relabels applied to this camera
+        identity_repair_report.json  # relabels and removed masks of this camera
         person_XX_crop_summary.png  # per-person crop samples (--debug_crop_summary)
 ```
 
@@ -395,7 +412,7 @@ core/
     frame_source.py          # unified frame access (images / MP4)
     video_reader.py          # in-memory MP4 reader
     logging.py               # loguru config (INFO→stdout, WARN+→stderr)
-    rig_vote.py              # rig-vote identity repair (post-process)
+    identity_sync.py         # identity repair (post-process)
 configs/
     sam2.yaml                # SAM2 config (documented)
     sam3.yaml                # SAM3 config: tuned tracking defaults

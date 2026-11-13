@@ -186,26 +186,28 @@ _STEP_SETTINGS: dict[str, list[Setting]] = {
                  "on the reference camera.",
         ),
         Setting(
-            id="rig_vote", label="Identity repair (rig vote)", widget="select",
-            target=_flag("--rig_vote"), default="auto", omit_when_default=True,
+            id="identity_repair", label="Identity repair", widget="select",
+            target=_flag("--identity_repair"), default="auto", omit_when_default=True,
             choices=[
                 {"value": "auto", "label": "Auto (recommended)",
-                 "description": "On for calibrated captures with 12 or more cameras and "
+                 "description": "On for calibrated captures with 5 or more cameras and "
                                 "2 to 6 people; off otherwise."},
                 {"value": "true", "label": "On",
-                 "description": "Run it on any calibrated capture with 2 to 6 people, "
-                                "even with few cameras."},
+                 "description": "Run it on any calibrated capture with 2 to 6 people "
+                                "and more cameras than people, even with few cameras."},
                 {"value": "false", "label": "Off",
                  "description": "Skip it to finish sooner, at the risk of people swapping "
                                 "identity in some cameras."},
             ],
-            note="After tracking, the cameras vote in 3D to fix people whose identity got "
-                 "swapped in some views. Needs calibrated cameras; adds CPU time at the "
+            note="After tracking, the cameras are compared in 3D to fix people whose identity "
+                 "got swapped in some views. Needs calibrated cameras; adds CPU time at the "
                  "end (a few minutes on large rigs).",
-            help="Post-tracking identity repair: every calibrated camera votes on who is where "
-                 "in 3D, and per-camera identity mistakes are relabeled to agree with the rest "
-                 "of the rig. Never runs on uncalibrated captures. With camera parallelization "
-                 "on the cluster it runs once, in the final ma_masks job.",
+            help="Post-tracking identity repair: each calibrated camera's masks are compared "
+                 "with the other cameras' masks of the same bodies in 3D, and per-camera "
+                 "identity mistakes are relabeled to agree with the rest of the rig. Where the "
+                 "evidence is unclear the masks are left out instead of guessed. Never runs on "
+                 "uncalibrated captures. With camera parallelization on the cluster it runs "
+                 "once, in the final ma_masks job.",
         ),
         Setting(
             id="save_masked_outputs", label="Save visualizations", widget="toggle",

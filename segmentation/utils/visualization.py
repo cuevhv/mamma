@@ -10,15 +10,15 @@ OVERLAY_DIR = "masked_outputs"
 
 
 def stale_overlay_cameras(seq_out_path):
-    """Cameras whose ``rig_vote_report.json`` is newer than their overlays.
+    """Cameras whose identity repair report is newer than their overlays.
 
-    The tracker draws ``masked_outputs`` while it writes the masks; the rig vote
-    renames mask entries afterwards. A report newer than every overlay file
-    marks overlays that still show the pre-vote identities, also when an
-    earlier finalize stopped between the vote and the re-render.
+    The tracker draws ``masked_outputs`` while it writes the masks; the identity
+    repair renames and deletes mask entries afterwards. A report newer than
+    every overlay file marks overlays that still show the tracked identities,
+    also when an earlier finalize stopped between the repair and the re-render.
     """
     stale = []
-    for report in sorted(Path(seq_out_path).glob("*/rig_vote_report.json")):
+    for report in sorted(Path(seq_out_path).glob("*/identity_repair_report.json")):
         overlays = [p.stat().st_mtime_ns for p in (report.parent / OVERLAY_DIR).glob("*")
                     if p.suffix.lower() in (".jpg", ".mp4")]
         if overlays and report.stat().st_mtime_ns > max(overlays):

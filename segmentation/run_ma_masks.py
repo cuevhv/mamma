@@ -190,12 +190,16 @@ SAM backends:
     # DAGs emitted by earlier builds keep running after a code update.
     for removed in ('--cross_camera_consensus', '--cross_check'):
         parser.add_argument(removed, default=None, help=argparse.SUPPRESS)
-    parser.add_argument('--rig_vote', default=None,
+    parser.add_argument('--identity_repair', default=None,
                         choices=['auto', 'true', 'false'],
-                        help='Override masks.rig_vote from the YAML config (identity '
-                             'repair by full-rig voxel voting, 2 to 6 subjects; auto = on '
-                             'with >= masks.rig_vote_min_cameras calibrated cameras). Camera '
-                             'fan-out cells pass "false"; it runs in the finalize cell.')
+                        help='Override masks.identity_repair from the YAML config (identity '
+                             'repair across the calibrated rig after tracking, 2 to 6 subjects; '
+                             'auto = on with >= masks.identity_repair_min_cameras calibrated '
+                             'cameras). Camera fan-out cells pass "false"; it runs in the '
+                             'finalize cell.')
+    # Former name, kept so fan-out DAGs emitted by earlier builds keep their meaning.
+    parser.add_argument('--rig_vote', dest='identity_repair', choices=['auto', 'true', 'false'],
+                        help=argparse.SUPPRESS)
     parser.add_argument('--png', action='store_true',
                         help='Write per-frame masks as legacy loose PNG files instead of '
                              'the packed one-file-per-camera masks.zip (the default). '
@@ -308,12 +312,12 @@ SAM backends:
     # Inject CLI flag into assignment config so the pipeline can read it
     for removed in ('cross_camera_consensus', 'cross_check'):
         if getattr(args, removed) is not None:
-            logger.warning(f"--{removed} was removed (the rig vote is the identity repair); ignored.")
-    if args.rig_vote is not None:
+            logger.warning(f"--{removed} was removed (see --identity_repair); ignored.")
+    if args.identity_repair is not None:
         if assignment_config is None:
             assignment_config = {}
-        assignment_config.setdefault("masks", {})["rig_vote"] = args.rig_vote
-        logger.info(f"Rig vote override: {args.rig_vote}")
+        assignment_config.setdefault("masks", {})["identity_repair"] = args.identity_repair
+        logger.info(f"Identity repair override: {args.identity_repair}")
 
     if args.png:
         if assignment_config is None:

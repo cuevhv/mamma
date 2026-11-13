@@ -1,8 +1,8 @@
 """Sequence driver for ma_masks.
 
 ``process_seq`` runs one sequence end to end: camera discovery (ma_cap NPZs,
-videos or image folders), calibration, per-camera segmentation, the rig-vote
-identity repair, and the collage. The command-line entry
+videos or image folders), calibration, per-camera segmentation, the identity
+repair, and the collage. The command-line entry
 point is ``run_ma_masks.py``, which parses arguments and calls ``process_seq``.
 """
 import os
@@ -57,6 +57,7 @@ SAM3_CFG = None
 
 INIT_FRAME_ID = None  # None = auto-select best init frame per camera
 DEFAULT_ASSIGNMENT_CFG = "configs/sam2.yaml"
+IDENTITY_REPAIR_MIN_CAMERAS = 5  # auto: calibrated cameras the identity repair needs
 
 if platform.system() == "Windows":
     SAM2_CKPT = string_path_to_windows(SAM2_CKPT)
@@ -442,7 +443,7 @@ def process_seq(
                 if getattr(cam, 'height', None) is not None:
                     cd.setdefault('cam_img_h', int(cam.height))
                 # Lens model of the raw frames, for consumers that project into
-                # them (rig vote); undistortion itself stays opt-in (--undistort).
+                # them (identity repair); undistortion itself stays opt-in (--undistort).
                 if getattr(cam, 'distortion_model', None) and 'distortion_model' not in cd:
                     cd['distortion_model'] = str(cam.distortion_model)
                     cd['distortion_coeffs'] = np.asarray(cam.distortion_coeffs, dtype=np.float64)
@@ -581,29 +582,27 @@ def process_seq(
             f"{', '.join(failed_cameras)}. No outputs were written for them; "
             "re-run to retry (successful cameras' caches are reused).")
 
-    # --- Identity repair: rig vote (post-process) ---
-    # Every calibrated camera votes per voxel; per-camera identity errors
-    # (whole-camera mislabels, mid-sequence swaps, takeovers) are relabeled
-    # against the rest of the rig. Reads and renames mask files only.
-    # "auto" (default) enables it with masks.rig_vote_min_cameras calibrated
-    # cameras; 2 to 6 subjects.
-    _rv_cfg = (assignment_config or {}).get("masks", {}) \
+    # --- Identity repair: identity sync (post-process) ---
+    # Per-camera identity errors (mid-sequence swaps, whole-camera mislabels)
+    # are relabeled against the rest of the calibrated rig; a renamed group the
+    # evidence does not back loses its masks for that stretch. Reads, renames
+    # and deletes mask files only. "auto" (default) enables it with
+    # masks.identity_repair_min_cameras calibrated cameras; 2 to 6 subjects.
+    _ir_cfg = (assignment_config or {}).get("masks", {}) \
         if isinstance(assignment_config, dict) else {}
     _calibrated = [c for c in [init_cam_data] + list(remaining)
                    if isinstance(c, dict) and "cam_int" in c and "cam_ext" in c]
-    from core.rig_vote import DEFAULTS as _rv_defaults, \
-        resolve_mode as _rv_resolve, run_rig_vote as _rv_run
-    if _rv_resolve(_rv_cfg.get("rig_vote", "auto"), len(_calibrated),
-                   _rv_cfg.get("rig_vote_min_cameras",
-                               _rv_defaults["rig_vote_min_cameras"])):
-        _rv_run(seq_out_path,
-                {str(c.get("cam_name")): c for c in _calibrated if c.get("cam_name")},
-                cfg=_rv_cfg, log=lambda m: _log("INFO", m))
+    from core.identity_sync import resolve_mode as _ir_resolve, run_identity_sync
+    if _ir_resolve(_ir_cfg.get("identity_repair", "auto"), len(_calibrated),
+                   _ir_cfg.get("identity_repair_min_cameras", IDENTITY_REPAIR_MIN_CAMERAS)):
+        run_identity_sync(seq_out_path,
+                          {str(c.get("cam_name")): c for c in _calibrated if c.get("cam_name")},
+                          log=lambda m: _log("INFO", m))
 
     # --- Overlays of relabeled cameras ---
     # Redrawn from the repaired masks so the overlays and the collage show the
-    # identities ma_2d and ma_3d read. No-op unless a camera holds a
-    # rig_vote_report.json newer than its overlays.
+    # identities ma_2d and ma_3d read. No-op unless a camera holds an identity
+    # repair report newer than its overlays.
     _rerender_relabeled_overlays(pipeline, seq_out_path, [init_cam_data] + list(remaining))
 
     # --- Cross-camera consistency check (debug viz) ---
@@ -650,7 +649,7 @@ def _resolve_expected_subjects(assignment_config, override, loaded_cache, pipeli
 
 
 def _rerender_relabeled_overlays(pipeline, seq_out_path, cam_data_list):
-    """Redraw ``masked_outputs`` of the cameras the rig vote relabeled.
+    """Redraw ``masked_outputs`` of the cameras the identity repair changed.
 
     Uses the tracker's frame range, frame source and overlay export settings.
     The camera's previous overlays are replaced only after a complete render.
@@ -668,7 +667,7 @@ def _rerender_relabeled_overlays(pipeline, seq_out_path, cam_data_list):
         if cam not in by_name:
             continue
         out_dir = os.path.join(seq_out_path, cam, OVERLAY_DIR)
-        tmp_dir = f"{out_dir}.rigvote_tmp"
+        tmp_dir = f"{out_dir}.repair_tmp"
         shutil.rmtree(tmp_dir, ignore_errors=True)
         try:
             cam_data = by_name[cam]
@@ -685,10 +684,10 @@ def _rerender_relabeled_overlays(pipeline, seq_out_path, cam_data_list):
                 )
             shutil.rmtree(out_dir)
             os.replace(tmp_dir, out_dir)
-            _log("INFO", f"[{cam}] Redrew {n} overlay frame(s) with the rig-vote identities.")
+            _log("INFO", f"[{cam}] Redrew {n} overlay frame(s) with the repaired identities.")
         except Exception as exc:
             shutil.rmtree(tmp_dir, ignore_errors=True)
-            _log("WARN", f"[{cam}] Overlay redraw after the rig vote failed; "
+            _log("WARN", f"[{cam}] Overlay redraw after the identity repair failed; "
                          f"keeping the tracker's overlays: {exc}")
         finally:
             if trimmed:

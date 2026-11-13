@@ -303,7 +303,7 @@ def emit_dag(
             # Camera fan-out: one init node defining identities, then one
             # node per remaining camera (each resumes the init cache and
             # processes a single view), then one finalize node that skips
-            # the per-camera caches and runs the rig-vote identity repair
+            # the per-camera caches and runs the identity repair
             # and the collage exactly once over the full rig.
             # Cells must not run them: concurrent passes would race on renames,
             # and a per-cell collage is rebuilt by every later cell anyway.
@@ -312,7 +312,7 @@ def emit_dag(
                          "vars": {"seq_arg": seq, "cell_id": "init",
                                   "cell_flags": f"--cam_names {fanout_init} "
                                                 f"--cam_init {fanout_init} "
-                                                f"--rig_vote false --skip_collage"}})
+                                                f"--identity_repair false --skip_collage"}})
             node_to_seq[init_name] = seq
             edges.append((parents, init_name))
             cam_names = []
@@ -324,7 +324,7 @@ def emit_dag(
                              "vars": {"seq_arg": seq, "cell_id": cam,
                                       "cell_flags": f"--cam_names {fanout_init} "
                                                     f"{cam} --cam_init {fanout_init} "
-                                                    f"--rig_vote false --skip_collage"}})
+                                                    f"--identity_repair false --skip_collage"}})
                 node_to_seq[name] = seq
                 edges.append(([init_name], name))
                 cam_names.append(name)

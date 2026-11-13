@@ -3530,7 +3530,7 @@ class SegmentMultipleFrames:
         them apart) and re-track only the stretch. Results only fill empty
         frames and never land on a person who already has a mask. Several
         missing ids are assigned by their nearest known position; the
-        cross-camera remap and rig vote decide identity downstream. Backend-
+        cross-camera remap and identity repair decide identity downstream. Backend-
         neutral: needs reset_state, box prompts and sub-range propagation.
         """
         from scipy.optimize import linear_sum_assignment

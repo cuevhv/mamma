@@ -98,9 +98,10 @@ after the CVPR code release (v1.0.x): extra features that make the step more rob
   identities (overrides `masks.cross_camera_strategy`). `auto` tracks each camera on its own and then remaps whole
   tracklets (track-then-match) for `sam3_prompt_light`, and for `sam2` / `sam3` when the cameras are calibrated;
   without calibration `sam2` / `sam3` use match-then-track. `sam3_prompt` always tracks then matches.
-- **[new]** `--rig_vote auto|true|false`: post-tracking identity repair across the calibrated rig (overrides
-  `masks.rig_vote`). `auto` runs it with at least `masks.rig_vote_min_cameras` (12) calibrated cameras; it handles
-  2 to 6 people and needs at least 5 cameras with masks.
+- **[new]** `--identity_repair auto|true|false`: post-tracking identity repair across the calibrated rig (overrides
+  `masks.identity_repair`). `auto` runs it with at least `masks.identity_repair_min_cameras` (5) calibrated cameras;
+  it handles 2 to 6 people and needs more cameras with masks than people. On rigs of about 5 cameras a long
+  close hold can leave one camera with two labels exchanged; see the limits in `segmentation/README.md`.
 - **[new]** `--png`: write loose PNG masks instead of the packed `masks.zip` (see [ma_masks output](#ma_masks-output)).
 - `--cfg <yaml>`: another config file, e.g. `segmentation/configs/sam3_default.yaml` (SAM3's unmodified tracking
   defaults). From the runner, give a path relative to `segmentation/` or an absolute path.
@@ -121,7 +122,7 @@ CVPR code release:
 | **[new]** `masks.mask_continuity_gate` | `true` | Removes short teleports and duplicate mask stretches. |
 | **[new]** `masks.recover_collapsed_tracklets` | `true` in `sam2.yaml` and `sam3_default.yaml`, `false` in `sam3.yaml` | Re-detects a person lost to a tracker takeover and re-tracks that stretch. |
 | **[new]** `masks.reacquire_lost_people` | `true` | Re-tracks stretches where the cleanup left a person without a mask. Not run by `sam3_prompt`. |
-| **[new]** `masks.rig_vote`, `masks.rig_vote_min_cameras` | `auto`, `12` | See `--rig_vote`. A config without `rig_vote` uses `auto`. |
+| **[new]** `masks.identity_repair`, `masks.identity_repair_min_cameras` | `auto`, `5` | See `--identity_repair`. A config without `identity_repair` uses `auto`. |
 | **[new]** `sam.lazy_frame_loading` (+ `lazy_min_frames`, `lazy_frame_window`, `lazy_video_chunk`) | `auto` from 1500 frames | Loads frames on demand to bound host RAM on long clips. |
 | **[new]** `sam.prune_memory_state`, `sam.memory_keep_window` | `false`, `32` | Opt-in pruning of SAM2 memory on very long clips. |
 | **[new]** `sam.non_overlap_memory` | `true` | `sam3` / `sam3_prompt_light`: each pixel is remembered for one person only, so an id cannot slide onto a partner in contact. |
@@ -355,8 +356,8 @@ Engines mix freely across steps in one preset.
 `ma_masks.fanout_cameras: true` in a run-config splits each sequence's
 ma_masks work into one cluster job per camera: an init job defines the
 identities, then the remaining cameras run as parallel jobs that resume the
-init cache and process one view each, and a finalize job runs the rig vote
-and the collage once. Downstream steps wait for all cameras.
+init cache and process one view each, and a finalize job runs the identity
+repair and the collage once. Downstream steps wait for all cameras.
 Concurrency is capped by `ma_masks.submit_cfg.max_jobs` (DAGMan `MAXJOBS`).
 Both keys need `global.cam_names` with at least two cameras; local runs ignore
 them. Trade-off: cross-camera identity references reduce to the init camera,
