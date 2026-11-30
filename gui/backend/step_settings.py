@@ -142,18 +142,18 @@ _STEP_SETTINGS: dict[str, list[Setting]] = {
             id="sam_version", label="Segmenter", widget="select",
             target=_flag("--sam_version"), default="sam2",
             choices=[
-                {"value": "sam2", "label": "SAM 2 + box detector",
+                {"value": "sam2", "label": "SAM 2 + bbox detector",
                  "description": "Fastest, lowest VRAM. Frames stream from host RAM to the GPU "
                                 "(CPU offload), so VRAM stays bounded — handles the longest clips."},
-                {"value": "sam3", "label": "SAM 3 + box detector",
+                {"value": "sam3", "label": "SAM 3 + bbox detector",
                  "description": "Better tracking (SAM 3 joint consolidation). Same CPU offload, "
                                 "so still good on long clips; more VRAM than SAM 2."},
                 {"value": "sam3_prompt", "label": "SAM 3 text-prompt",
-                 "description": "No box detector; finds people from the text prompt \"person\". Uses the most "
+                 "description": "No bbox detector; finds people from the text prompt \"person\". Uses the most "
                                 "GPU memory, and it grows with clip length, so it may run out of memory "
                                 "and crash on long clips."},
                 {"value": "sam3_prompt_light", "label": "SAM 3 text-prompt, light",
-                 "description": "No box detector; same text-prompt detection, but a leaner tracker keeps GPU "
+                 "description": "No bbox detector; same text-prompt detection, but a leaner tracker keeps GPU "
                                 "memory bounded, to handle longer clips."},
             ],
             help="How people are detected (D-FINE person boxes vs SAM 3 text-prompt) and tracked. "
@@ -191,10 +191,9 @@ _STEP_SETTINGS: dict[str, list[Setting]] = {
             choices=[
                 {"value": "auto", "label": "Auto (recommended)",
                  "description": "On for calibrated captures with 5 or more cameras and "
-                                "2 to 6 people; off otherwise."},
+                                "2 or more people; off otherwise."},
                 {"value": "true", "label": "On",
-                 "description": "Run it on any calibrated capture with 2 to 6 people "
-                                "and more cameras than people, even with few cameras."},
+                 "description": "Run it on any calibrated capture with 2 or more people."},
                 {"value": "false", "label": "Off",
                  "description": "Skip it to finish sooner, at the risk of people swapping "
                                 "identity in some cameras."},
@@ -206,8 +205,10 @@ _STEP_SETTINGS: dict[str, list[Setting]] = {
                  "with the other cameras' masks of the same bodies in 3D, and per-camera "
                  "identity mistakes are relabeled to agree with the rest of the rig. Where the "
                  "evidence is unclear the masks are left out instead of guessed. Never runs on "
-                 "uncalibrated captures. With camera parallelization on the cluster it runs "
-                 "once, in the final ma_masks job.",
+                 "uncalibrated captures. It skips itself, leaving the masks as tracked, with more "
+                 "than 6 people (the number of possible labelings grows too fast) or without more "
+                 "cameras than people. With camera parallelization on the cluster it runs once, "
+                 "in the final ma_masks job.",
         ),
         Setting(
             id="save_masked_outputs", label="Save visualizations", widget="toggle",
