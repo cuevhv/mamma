@@ -24,6 +24,8 @@ import threading
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from .assets import HF_CACHE_DIR
+from .env import repo_root
 from .steps.base import StepBuilder
 
 log = logging.getLogger(__name__)
@@ -70,6 +72,15 @@ def _child_env() -> dict:
     # and ETA stay visible, the spam does not. setdefault: callers can still
     # override, and TQDM_DISABLE=1 silences bars entirely if someone wants.
     env.setdefault("TQDM_MININTERVAL", "30")
+    # A Hugging Face cache inside the repo (a cluster submit fills it) is
+    # where the steps load those models from. Only once it holds a model, so
+    # an empty folder never hides the user's own cache.
+    hub = repo_root() / HF_CACHE_DIR
+    if any(hub.glob("models--*")):
+        env.setdefault("HF_HUB_CACHE", str(hub))
+        # The prefixed copy reaches an Apptainer container even where the
+        # host environment is not passed in.
+        env.setdefault("APPTAINERENV_HF_HUB_CACHE", env["HF_HUB_CACHE"])
     return env
 
 

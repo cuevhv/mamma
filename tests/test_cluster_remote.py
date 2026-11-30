@@ -267,6 +267,7 @@ def test_submit_remote_choreography(tmp_path):
     tr = _RecTransport(canned)
     handle = remote_mod.submit_remote(
         prof, str(task), out_tag="run7", transport=tr,
+        local_repo=str(tmp_path),          # no model files there: nothing to copy
     )
     kinds = [c[0] for c in tr.calls]
     assert kinds == ["sync", "mkdirs", "put", "script", "get"]
@@ -574,6 +575,143 @@ def test_sync_code_reports_and_dry_run_compares(tmp_path):
     assert diff == ["a.py"]                                          # compare only
     assert (tmp_path / "remote_repo" / "a.py").read_text() == "one"  # untouched
     assert sync_code(tr, prof, local_repo=str(src_repo)) == ["a.py"]
+
+
+def test_sync_assets_copies_model_files_and_deletes_nothing(tmp_path):
+    from inference.assets import get_asset
+    from inference.cluster.remote import sync_assets
+    from inference.cluster.profile import ClusterProfile
+    ckpt = get_asset("sam2").default                    # a file asset
+    body = get_asset("smplx_locked_head").default       # a directory asset
+    local, remote = tmp_path / "repo", tmp_path / "remote_repo"
+    (local / ckpt).parent.mkdir(parents=True)
+    (local / ckpt).write_text("weights")
+    (local / body / "smplx").mkdir(parents=True)
+    (tmp_path / "elsewhere.npz").write_text("model")
+    os.symlink(tmp_path / "elsewhere.npz", local / body / "smplx" / "m.npz")
+    (remote / body).mkdir(parents=True)
+    (remote / body / "only_on_cluster.txt").write_text("keep")
+    prof = ClusterProfile(name="t", host="", transport="local",
+                          workspace_root=str(tmp_path / "ws"), repo_dir=str(remote))
+    tr = LocalTransport()
+    expected = sorted([ckpt, f"{body}/smplx/m.npz"])
+
+    assert sorted(sync_assets(tr, prof, str(local), dry_run=True)) == expected
+    assert not (remote / ckpt).exists()                              # compare only
+    assert sorted(sync_assets(tr, prof, str(local))) == expected
+    assert (remote / ckpt).read_text() == "weights"
+    copied = remote / body / "smplx" / "m.npz"
+    assert copied.read_text() == "model" and not copied.is_symlink()
+    assert (remote / body / "only_on_cluster.txt").read_text() == "keep"
+    assert sync_assets(tr, prof, str(local)) == []                   # in sync
+
+
+def _fake_hf_model(hub, src, payload="w"):
+    """A Hugging Face cache entry: blobs, a ref and a snapshot of symlinks."""
+    root = hub / ("models--" + src.model_id.replace("/", "--"))
+    (root / "blobs").mkdir(parents=True)
+    (root / "snapshots" / "rev1").mkdir(parents=True)
+    (root / "refs").mkdir()
+    (root / "refs" / "main").write_text("rev1")
+    for i, name in enumerate(src.files):
+        (root / "blobs" / f"hash{i}").write_text(payload)
+        os.symlink(f"../../blobs/hash{i}", root / "snapshots" / "rev1" / name)
+    return root
+
+
+def test_sync_assets_copies_hf_models_into_the_repo_cache(tmp_path, monkeypatch):
+    from inference.assets import CLIP_SOURCE, HF_CACHE_DIR, get_asset
+    from inference.cluster.remote import sync_assets
+    from inference.cluster.profile import ClusterProfile
+    sam3 = get_asset("sam3").source
+    hub, remote = tmp_path / "hub", tmp_path / "remote_repo"
+    monkeypatch.setenv("HF_HUB_CACHE", str(hub))
+    _fake_hf_model(hub, CLIP_SOURCE)
+    prof = ClusterProfile(name="t", host="", transport="local",
+                          workspace_root=str(tmp_path / "ws"), repo_dir=str(remote))
+    tr, local_repo = LocalTransport(), str(tmp_path / "repo")
+    downloads = []
+    monkeypatch.setattr(remote_mod, "_download_hf_model",
+                        lambda src: downloads.append(src.model_id) or _fake_hf_model(hub, src))
+
+    # Compare only: CLIP would be copied, SAM 3 (nowhere yet) fetched first.
+    pending = sync_assets(tr, prof, local_repo, dry_run=True, hf_sources=[CLIP_SOURCE, sam3])
+    assert any("sam3 (downloaded to this machine first)" in p for p in pending)
+    assert any("CLIP" in p and p.endswith("blobs/hash0") for p in pending)
+    assert not downloads and not list((remote / HF_CACHE_DIR).glob("models--*"))
+
+    sync_assets(tr, prof, local_repo, hf_sources=[CLIP_SOURCE, sam3])
+    assert downloads == [sam3.model_id]
+    for src in (CLIP_SOURCE, sam3):
+        snap = (remote / HF_CACHE_DIR / ("models--" + src.model_id.replace("/", "--"))
+                / "snapshots" / "rev1" / src.files[0])
+        assert snap.is_symlink() and snap.read_text() == "w"     # cache layout kept
+    assert sync_assets(tr, prof, local_repo, hf_sources=[CLIP_SOURCE, sam3]) == []
+
+    # Gone from this machine but on the cluster: nothing to do, no download.
+    import shutil
+    shutil.rmtree(hub)
+    downloads.clear()
+    assert sync_assets(tr, prof, local_repo, hf_sources=[sam3]) == []
+    assert not downloads
+
+
+def test_hf_sources_follow_the_ma_masks_backend():
+    from inference.cluster.remote import _hf_sources
+
+    def ids(*flags, enabled=True):
+        cfg = {"ma_masks": {"enabled": enabled, "flags": list(flags)}}
+        return sorted(s.model_id.split("/")[0] for s in _hf_sources(cfg))
+
+    assert ids() == ["laion", "ustc-community"]                    # sam2 default
+    assert ids("--cam_init A", "--sam_version sam3") == ["facebook", "laion", "ustc-community"]
+    assert ids("--sam_version sam3_prompt_light") == ["facebook", "laion"]
+    assert ids("--sam_version sam3_prompt", "--sam_checkpoint /x/sam3.pt") == ["laion"]
+    assert ids("--sam_version sam3", enabled=False) == []
+
+
+def test_hf_model_ids_match_what_ma_masks_loads():
+    """The copied models must be the ones segmentation/ loads."""
+    from inference.assets import CLIP_SOURCE, get_asset
+    seg = os.path.join(_REPO, "segmentation", "core")
+    detector = open(os.path.join(seg, "person_detector.py")).read()
+    assert f'DFINE_CHECKPOINT = "{get_asset("person_detector").source.model_id}"' in detector
+    pipeline = open(os.path.join(seg, "pipeline.py")).read()
+    assert "'ViT-B-32', pretrained='laion2b_s34b_b79k'" in pipeline
+    assert CLIP_SOURCE.model_id == "laion/CLIP-ViT-B-32-laion2B-s34B-b79K"
+
+
+def test_steps_use_the_repo_hf_cache_only_when_it_holds_a_model(tmp_path, monkeypatch):
+    from inference import engines
+    from inference.assets import HF_CACHE_DIR
+    monkeypatch.setattr(engines, "repo_root", lambda: tmp_path)
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    (tmp_path / HF_CACHE_DIR).mkdir(parents=True)
+    assert "HF_HUB_CACHE" not in engines._child_env()              # empty folder
+    (tmp_path / HF_CACHE_DIR / "models--a--b").mkdir()
+    env = engines._child_env()
+    assert env["HF_HUB_CACHE"] == env["APPTAINERENV_HF_HUB_CACHE"] == str(tmp_path / HF_CACHE_DIR)
+    monkeypatch.setenv("HF_HUB_CACHE", "/mine")
+    assert engines._child_env()["HF_HUB_CACHE"] == "/mine"         # explicit wins
+
+
+def test_ssh_transport_sync_path_argv(tmp_path, monkeypatch):
+    from inference.cluster import transport as transport_mod
+    calls = []
+
+    def fake_run(argv, **_kw):
+        calls.append(argv)
+        return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(transport_mod.subprocess, "run", fake_run)
+    tr = transport_mod.SshTransport("h", "me", control_dir=str(tmp_path))
+    (tmp_path / "models").mkdir()
+    tr.sync_path(str(tmp_path / "models"), "/ws/repo/data/models", dry_run=True)
+    mkdir, rsync = calls
+    assert mkdir[-1] == "mkdir -p /ws/repo/data"                  # parent only
+    assert rsync[:4] == ["rsync", "-rtL", "--itemize-changes", "--dry-run"]
+    assert "--delete" not in rsync and rsync[4] == "-e"
+    assert rsync[-2:] == [f"{tmp_path}/models/", "me@h:/ws/repo/data/models/"]
 
 
 def test_monitor_finalize_missing_downgrades_stuck_cells():

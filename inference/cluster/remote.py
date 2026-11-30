@@ -8,15 +8,17 @@ is just the client-side choreography.
 """
 from __future__ import annotations
 
+import glob
 import json
 import os
 import posixpath
 import shlex
 import tempfile
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
-from ..env import repo_root
+from ..assets import ASSETS, HF_CACHE_DIR, HFHubSource
+from ..env import bootstrap_env, repo_root
 from .profile import ClusterProfile
 from .resources import apply_resources
 from .transport import LocalTransport, SshTransport, Transport
@@ -78,6 +80,95 @@ def sync_code(tr: Transport, profile: ClusterProfile,
     if not res.ok:
         raise RuntimeError(f"code sync failed: {res.stderr.strip() or res.returncode}")
     return _itemized_changes(res.stdout)
+
+
+def sync_assets(tr: Transport, profile: ClusterProfile,
+                local_repo: Optional[str] = None,
+                dry_run: bool = False,
+                hf_sources: Sequence[HFHubSource] = ()) -> List[str]:
+    """Copy the model files found locally to the cluster repo (or, with
+    ``dry_run``, only compare). Returns the file paths that changed.
+
+    Covers the assets with a default location under ``data/`` and the
+    Hugging Face models in ``hf_sources``, which go to ``HF_CACHE_DIR``. The
+    local copy wins where a file differs; nothing is deleted on the cluster.
+    Without ``local_repo`` the paths of this installation are used,
+    ``.env.local`` overrides included.
+
+    A Hugging Face model missing here and on the cluster is downloaded to
+    this machine first; if that fails the call raises, since the run would
+    fail on the cluster."""
+    if local_repo is None:
+        bootstrap_env()
+    remote_repo = profile.resolved_repo_dir()
+    changed: List[str] = []
+    jobs = []                               # (label, local, remote, keep_links)
+    for a in ASSETS:
+        if not (a.env_key and a.default):
+            continue
+        local = (os.path.join(local_repo, a.default) if local_repo
+                 else os.environ.get(a.env_key, ""))
+        if os.path.exists(local):
+            jobs.append((a.default, local, posixpath.join(remote_repo, a.default), False))
+    for src in hf_sources:
+        folder = "models--" + src.model_id.replace("/", "--")
+        label = posixpath.join(HF_CACHE_DIR, folder)
+        local = os.path.join(_hf_hub_cache(), folder)
+        remote = posixpath.join(remote_repo, label)
+        if not all(glob.glob(os.path.join(local, "snapshots", "*", f)) for f in src.files):
+            if _remote_has_hf_model(tr, remote, src):
+                continue
+            if dry_run:
+                changed.append(f"{label} (downloaded to this machine first)")
+                continue
+            _download_hf_model(src)
+        jobs.append((label, local, remote, True))
+    for label, local, remote, keep_links in jobs:
+        res = tr.sync_path(local, remote, dry_run=dry_run, keep_links=keep_links)
+        if not res.ok:
+            raise RuntimeError(f"model file sync failed ({label}): "
+                               f"{res.stderr.strip() or res.returncode}")
+        items = _itemized_changes(res.stdout)
+        if os.path.isdir(local):
+            changed += [posixpath.join(label, p) for p in items]
+        elif items:
+            changed.append(label)
+    return changed
+
+
+def _hf_hub_cache() -> str:
+    """This machine's Hugging Face hub cache, as huggingface_hub resolves it."""
+    home = os.environ.get("HF_HOME") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "huggingface")
+    return (os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE")
+            or os.path.join(home, "hub"))
+
+
+def _remote_has_hf_model(tr: Transport, remote_dir: str, src: HFHubSource) -> bool:
+    paths = " ".join(f"{shlex.quote(remote_dir)}/snapshots/*/{shlex.quote(f)}"
+                     for f in src.files)
+    return tr.run(["bash", "-c", f"ls {paths} >/dev/null 2>&1"]).ok
+
+
+def _download_hf_model(src: HFHubSource) -> None:
+    print(f"[cluster] {src.model_id} is not on this machine: downloading it first",
+          flush=True)
+    try:
+        from huggingface_hub import hf_hub_download
+        for f in src.files:
+            hf_hub_download(src.model_id, f, cache_dir=_hf_hub_cache())
+    except Exception as e:  # noqa: BLE001 - no package, no network, no access
+        fix = (f"request access at {src.register_url} and run `hf auth login`"
+               if src.gated else f"run `hf download {src.model_id}`")
+        reason = (str(e).splitlines() or [""])[0]
+        raise RuntimeError(
+            f"This run needs {src.model_id}, which is neither on this machine nor "
+            f"on the cluster, and it could not be downloaded. To fix it, {fix}, "
+            f"then submit again. ({type(e).__name__}: {reason})") from e
+
+
+def _sample(paths: List[str]) -> str:
+    return ", ".join(paths[:3]) + (", ..." if len(paths) > 3 else "")
 
 
 def probe_runner_python(tr: Transport) -> Optional[str]:
@@ -157,7 +248,8 @@ def submit_remote(
     local_repo: Optional[str] = None,
     transport: Optional[Transport] = None,
 ) -> RemoteHandle:
-    """Sync code, upload the run-config, submit the DAG, and return a handle.
+    """Sync code and model files, upload the run-config, submit the DAG, and
+    return a handle.
 
     ``transport`` may be injected (tests use a fake / LocalTransport); otherwise
     it is built from the profile.
@@ -174,18 +266,30 @@ def submit_remote(
     status_jsonl = posixpath.join(work_dir, "status")
     remote_task = posixpath.join(ws, "run_configs", f"{log_tag}.json")
 
+    task_cfg = _load_task_config(task_path)
     if do_sync:
         changed = sync_code(tr, profile, local_repo)
         if changed:
-            sample = ", ".join(changed[:3]) + (", ..." if len(changed) > 3 else "")
             print(f"[cluster] code sync: {len(changed)} file(s) updated on "
-                  f"'{profile.name}' ({sample})", flush=True)
+                  f"'{profile.name}' ({_sample(changed)})", flush=True)
         else:
             print(f"[cluster] code sync: cluster copy already matches the "
                   f"local tree", flush=True)
+        # Compare first, so a long upload is announced before it starts. A
+        # dry run only builds the DAG, which needs no model files.
+        hf = _hf_sources(task_cfg)
+        pending = [] if dry_run else sync_assets(tr, profile, local_repo,
+                                                 dry_run=True, hf_sources=hf)
+        if pending:
+            print(f"[cluster] model files: copying {len(pending)} file(s) to "
+                  f"'{profile.name}', this can take a few minutes "
+                  f"({_sample(pending)})", flush=True)
+            sync_assets(tr, profile, local_repo, hf_sources=hf)
+        elif not dry_run:
+            print("[cluster] model files: nothing to copy", flush=True)
 
     tr.mkdirs(posixpath.dirname(remote_task))
-    baked = _bake_task_config(task_path, profile)
+    baked = _bake_task_config(task_cfg, profile)
     try:
         tr.put(baked, remote_task)
     finally:
@@ -221,7 +325,28 @@ def submit_remote(
     )
 
 
-def _bake_task_config(task_path: str, profile: ClusterProfile) -> str:
+def _load_task_config(task_path: str) -> dict:
+    with open(task_path, "r", encoding="utf-8") as f:
+        text = f.read()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        import yaml  # client-side dependency (profiles already require it)
+        return yaml.safe_load(text)
+
+
+def _hf_sources(task_cfg: dict) -> List[HFHubSource]:
+    """The Hugging Face models the run's steps load (ma_masks is the only
+    step that uses any)."""
+    step = (task_cfg or {}).get("ma_masks") or {}
+    if not step.get("enabled"):
+        return []
+    from ..steps.ma_masks import hf_sources
+    flags = [t for f in step.get("flags") or [] for t in shlex.split(str(f))]
+    return hf_sources(flags)
+
+
+def _bake_task_config(cfg: dict, profile: ClusterProfile) -> str:
     """Resolve per-step scheduler resources into a temp copy of the run-config.
 
     The task file stays free of cluster concerns; the uploaded frozen copy
@@ -230,13 +355,6 @@ def _bake_task_config(task_path: str, profile: ClusterProfile) -> str:
     the emitter and the execute-node ``--nv`` decision both see final values.
     Always writes JSON: the cluster side parses it with a bare stdlib python.
     """
-    with open(task_path, "r", encoding="utf-8") as f:
-        text = f.read()
-    try:
-        cfg = json.loads(text)
-    except json.JSONDecodeError:
-        import yaml  # client-side dependency (profiles already require it)
-        cfg = yaml.safe_load(text)
     cfg = apply_resources(cfg, profile.resources)
     fd, path = tempfile.mkstemp(prefix="mamma_task_baked_", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:

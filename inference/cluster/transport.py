@@ -60,6 +60,16 @@ class Transport:
                  dry_run: bool = False) -> CommandResult:
         raise NotImplementedError
 
+    def sync_path(self, local_path: str, remote_path: str,
+                  dry_run: bool = False, keep_links: bool = False) -> CommandResult:
+        """Copy a file or directory to ``remote_path`` where it differs.
+
+        Unlike :meth:`sync_dir`, nothing is deleted on the remote. Symlinks
+        are followed, so the remote gets real files; ``keep_links`` copies
+        them as symlinks instead (a Hugging Face cache links its snapshots
+        to its blobs)."""
+        raise NotImplementedError
+
     # --- composed helpers -------------------------------------------------
     def mkdirs(self, remote_dir: str) -> CommandResult:
         return self.run(["mkdir", "-p", remote_dir])
@@ -104,6 +114,18 @@ class Transport:
         """Tear down the shared session, if one exists."""
 
 
+def _copy_argv(local_path: str, remote_spec: str, dry_run: bool, keep_links: bool,
+               rsync_opts: Optional[List[str]] = None) -> List[str]:
+    """rsync argv for :meth:`Transport.sync_path`."""
+    argv = ["rsync", "-rtl" if keep_links else "-rtL", "--itemize-changes"]
+    if dry_run:
+        argv.append("--dry-run")
+    # A directory is copied by content, so both ends take a trailing slash.
+    slash = "/" if os.path.isdir(local_path) else ""
+    return argv + list(rsync_opts or []) + [
+        local_path.rstrip("/") + slash, remote_spec.rstrip("/") + slash]
+
+
 class LocalTransport(Transport):
     """Everything runs on the local box (tests; or client on the login node)."""
 
@@ -134,6 +156,11 @@ class LocalTransport(Transport):
             argv.append(f"--exclude={e}")
         argv += [local_dir.rstrip("/") + "/", remote_dir.rstrip("/") + "/"]
         return self.run(argv)
+
+    def sync_path(self, local_path: str, remote_path: str,
+                  dry_run: bool = False, keep_links: bool = False) -> CommandResult:
+        os.makedirs(os.path.dirname(remote_path.rstrip("/")) or ".", exist_ok=True)
+        return self.run(_copy_argv(local_path, remote_path, dry_run, keep_links))
 
     def tail(self, remote_path: str, offset: int) -> Tuple[str, int]:
         if not os.path.exists(remote_path):
@@ -261,6 +288,14 @@ class SshTransport(Transport):
         for e in (excludes or []):
             argv.append(f"--exclude={e}")
         argv += [local_dir.rstrip("/") + "/", f"{self._target}:{remote_dir.rstrip('/')}/"]
+        p = subprocess.run(argv, capture_output=True, text=True)
+        return CommandResult(p.returncode, p.stdout, p.stderr)
+
+    def sync_path(self, local_path: str, remote_path: str,
+                  dry_run: bool = False, keep_links: bool = False) -> CommandResult:
+        self.mkdirs(os.path.dirname(remote_path.rstrip("/")) or ".")
+        argv = _copy_argv(local_path, f"{self._target}:{remote_path}", dry_run,
+                          keep_links, ["-e", self._rsync_e()])
         p = subprocess.run(argv, capture_output=True, text=True)
         return CommandResult(p.returncode, p.stdout, p.stderr)
 

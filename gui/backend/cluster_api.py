@@ -201,6 +201,14 @@ def test_cluster(name):
         except Exception as e:  # noqa: BLE001 - preflight must not fail on this
             checks.append({"label": "code sync", "ok": True,
                            "detail": f"could not compare ({e})"})
+        try:
+            pending = remote_mod.sync_assets(tr, prof, dry_run=True)
+            checks.append({"label": "model files", "ok": True,
+                           "detail": "nothing to copy" if not pending else
+                           f"{len(pending)} file(s) to copy; submitting copies them"})
+        except Exception as e:  # noqa: BLE001 - preflight must not fail on this
+            checks.append({"label": "model files", "ok": True,
+                           "detail": f"could not compare ({e})"})
 
     if repo_ok:
         script = (prof.activate + "\n" if prof.activate else "") + \

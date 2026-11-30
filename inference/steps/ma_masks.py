@@ -4,7 +4,8 @@ from __future__ import annotations
 import os
 from typing import List
 
-from ..assets import get_asset, step_argv_translation, step_optional_translation
+from ..assets import (CLIP_SOURCE, get_asset, step_argv_translation,
+                      step_optional_translation)
 from .base import StepBuilder
 
 
@@ -102,6 +103,22 @@ class MaMasksBuilder(StepBuilder):
                     argv += ["--sam_checkpoint", sam2_value]
 
         return argv
+
+
+def hf_sources(flags) -> list:
+    """The Hugging Face models ma_masks loads with these (split) flags.
+
+    Mirrors segmentation/core/pipeline.py: CLIP always, the person detector
+    for the box-prompted backends, SAM 3 for the sam3 backends unless
+    sam3_prompt is pinned to a local checkpoint."""
+    version = _resolve_sam_version(flags)
+    out = [CLIP_SOURCE]
+    if version in ("sam2", "sam3"):
+        out.append(get_asset("person_detector").source)
+    if version.startswith("sam3") and not (
+            version == "sam3_prompt" and _preset_supplies_sam_checkpoint(flags)):
+        out.append(get_asset("sam3").source)
+    return out
 
 
 def _preset_supplies_sam_checkpoint(flags) -> bool:

@@ -44,7 +44,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--log-tag", default=None, help="Defaults to --out-tag")
     p.add_argument("--bid", type=int, default=None, help="Override the profile bid price")
     p.add_argument("--retries", type=int, default=None)
-    p.add_argument("--no-sync", action="store_true", help="Skip the code rsync")
+    p.add_argument("--no-sync", action="store_true", help="Skip the code and model file sync")
     p.add_argument("--dry-run", action="store_true",
                    help="Generate the DAG remotely but do not submit")
     p.add_argument("--watch", action="store_true",

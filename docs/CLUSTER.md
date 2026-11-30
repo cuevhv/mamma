@@ -24,9 +24,18 @@ account on such a cluster; it does not create or rent compute anywhere.
   env, build it inside a GPU job ([INSTALL.md](INSTALL.md) §1c) and set the profile's `activate` to a
   line that puts `conda` on `PATH`, e.g. `source ~/miniconda3/etc/profile.d/conda.sh`: jobs start
   without your shell startup files.
-- **Data on the cluster.** The code sync skips `data/` and `output/`. Put the model weights and body
-  models in `<workspace>/repo/data/` (same layout as in [INSTALL.md](INSTALL.md)), and point the
-  capture at footage and calibration paths that exist on the cluster.
+- **Model files.** Download them on your machine as in [INSTALL.md](INSTALL.md). Each submit copies
+  the SAM 2 and landmark checkpoints, the SMPL-X body model, the VPoser prior and the downsampled
+  vertices to `<workspace>/repo/data/`, sending only files that are missing or differ. Your local
+  copy wins and nothing is deleted on the cluster. The first submit uploads about 3 GB.
+- **Hugging Face models.** The models ma_masks loads from the Hugging Face cache (CLIP, the D-FINE
+  person detector, and SAM 3 for the SAM 3 segmenters) are copied the same way, from your machine's
+  cache to `<workspace>/repo/data/hf_cache/`. Only the ones the run uses are copied, and the jobs
+  load them from that folder (Apptainer and conda engines), so the compute nodes need no internet
+  access and nothing is written to your home folder on the cluster. A model that is on neither side is downloaded to your machine
+  first; SAM 3 needs approved access and `hf auth login` for that. `--no-sync` skips all copies.
+- **Footage on the cluster.** Footage, calibration and the rest of `data/` and `output/` are never
+  copied. Point the capture at footage and calibration paths that exist on the cluster.
 - **`python3` on the login node**, for MAMMA's small job wrapper (standard library only).
 
 ## Set up a cluster profile

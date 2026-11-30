@@ -93,6 +93,7 @@ class HFHubSource:
     register_url: str          # model card / access request page
     gated: bool = False        # true → user must request access first
     steps: tuple = ()          # short manual prep steps (login etc.)
+    files: tuple = ()          # the repo files the pipeline loads
 
 
 # ─── Installation-contract records ───────────────────────────────────────
@@ -178,6 +179,7 @@ ASSETS: Tuple[InstallationAsset, ...] = (
             model_id="ustc-community/dfine-xlarge-coco",
             account_label="Hugging Face",
             register_url="https://huggingface.co/ustc-community/dfine-xlarge-coco",
+            files=("config.json", "model.safetensors"),
             steps=(
                 "Weights download on the first ma_masks run; no action needed here.",
             ),
@@ -206,6 +208,7 @@ ASSETS: Tuple[InstallationAsset, ...] = (
             account_label="Hugging Face",
             register_url="https://huggingface.co/facebook/sam3",
             gated=True,
+            files=("config.json", "sam3.pt"),
             steps=(
                 "Request access on the SAM 3 Hugging Face page; wait for approval.",
                 "Activate the env: micromamba activate mamma (or conda activate mamma).",
@@ -366,6 +369,22 @@ ASSETS: Tuple[InstallationAsset, ...] = (
         ),
     ),
 )
+
+
+# The CLIP model ma_masks matches people across cameras with. open_clip
+# downloads it on first use and there is nothing to set up, so it is not an
+# ASSETS record; a cluster submit still has to bring it along.
+CLIP_SOURCE = HFHubSource(
+    model_id="laion/CLIP-ViT-B-32-laion2B-s34B-b79K",
+    account_label="Hugging Face",
+    register_url="https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K",
+    files=("open_clip_model.safetensors",),
+)
+
+# Hugging Face hub cache inside the repo. When it holds models, the steps
+# load from it instead of the user's own cache (see inference/engines.py). A
+# cluster submit fills it in the cluster repo.
+HF_CACHE_DIR = "data/hf_cache"
 
 
 # ─── Accessors ───────────────────────────────────────────────────────────
