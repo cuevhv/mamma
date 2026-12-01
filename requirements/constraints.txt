@@ -155,7 +155,6 @@ retrying==1.4.2
 rich==15.0.0
 rpds-py==2026.9.1
 safetensors==0.8.0
-scenepic==1.1.2
 scikit-image==0.26.0
 scikit-learn==1.9.1
 scipy==1.17.1

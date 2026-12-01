@@ -5,7 +5,6 @@ import torch
 import cv2
 from utils_smplx import get_smplx_models, get_smplx_forward
 
-from scene_debug.vis import build_scene
 from scene_debug.renderer import Renderer
 from utils.fitting import fit_smplx
 from utils.utils_camera import w2c
@@ -531,70 +530,6 @@ def process_metadata(optim_cfg_fn, metadata_data_pth, pred_pth, downsampled_vert
         downsampled_verts_mat = None
     return (optim_cfg, metadata_world, smplx_model, batch_size, n_people, cameras_metadata_fns, pred_fns,
             hand_joints_pred_fns, frames_to_use_idx, downsampled_verts_mat, v_template_pred, use_gt)
-
-
-def save_mesh_seq(smplx_out_pred, frames_to_use_idx, cam_imgs_seq, cam_names, body_id, smplx_model, out_path, out_fn, smplx_out_gt=None):
-    mesh_results_list = []
-    if smplx_out_gt is not None:
-        offsets = [("gt", np.array([[1, 0, 0]])), ("gt_overlapped", np.array([[3, 0, 0]]))]
-        for name, offset in offsets:
-            mesh_results = dict()
-            mesh_results["name"] = name
-            mesh_results["vertices"] = smplx_out_gt.vertices.detach().cpu().numpy()[frames_to_use_idx] + offset
-            mesh_results["faces"] = smplx_model["neutral"].faces
-            mesh_results["color"] = np.array((255, 200, 220))/255.
-            mesh_results_list.append(mesh_results)
-
-
-    for name, offset, color in [("pred", np.array([[0, 0, 0]]), np.array((67, 133, 255))/255.),
-                        ("pred_overlapped", np.array([[3, 0, 0]]), np.array((67, 133, 255))/255.)]:
-        mesh_results = dict()
-        mesh_results["name"] = name
-        verts = smplx_out_pred.vertices.detach().cpu().numpy()[frames_to_use_idx]
-        mesh_results["vertices"] = verts + offset
-        mesh_results["faces"] = smplx_model["neutral"].faces
-        mesh_results["color"] = color
-        mesh_results_list.append(mesh_results)
-
-    # save mesh
-    out_meshes_fn = os.path.join(out_path, "meshes", out_fn)
-    os.makedirs(out_meshes_fn, exist_ok=True)
-    cam_imgs_seq = None
-    build_scene(mesh_results_list, cam_imgs_seq, cam_names, file_name=os.path.join(out_meshes_fn, f"body_id-{body_id:02d}"))
-
-
-def save_scene_meshes(smplx_out_preds, frames_to_use_idx, cam_imgs_seq, cam_names, smplx_model, out_path, out_fn, smplx_out_gts=None):
-    mesh_results_list = []
-    color = np.array((67, 133, 255))/255.
-    for body_id, smplx_out_pred in enumerate(smplx_out_preds):
-        body_id = f"{body_id:02d}"
-        mesh_results = dict()
-        mesh_results["name"] = "pred_"+body_id
-        verts = smplx_out_pred.vertices.detach().cpu().numpy()[frames_to_use_idx]
-        mesh_results["vertices"] = verts
-        mesh_results["faces"] = smplx_model["neutral"].faces
-        # permute color
-        mesh_results["color"] = color
-        color = color[[2, 0, 1]]
-        mesh_results_list.append(mesh_results)
-
-    color = np.array((67, 133, 255))/255.
-    if smplx_out_gts is not None:
-        for body_id, smplx_out_gt in enumerate(smplx_out_gts):
-            body_id = f"{body_id:02d}"
-            mesh_results = dict()
-            mesh_results["name"] = "gt_"+body_id
-            verts = smplx_out_gt.vertices.detach().cpu().numpy()[frames_to_use_idx]
-            mesh_results["vertices"] = verts + np.array([[3, 0, 0]])
-            mesh_results["faces"] = smplx_model["neutral"].faces
-            mesh_results["color"] = color
-            color = color[[2, 0, 1]]
-            mesh_results_list.append(mesh_results)
-
-    # save mesh
-    out_meshes_fn = os.path.join(out_path, "meshes", out_fn)
-    os.makedirs(out_meshes_fn, exist_ok=True)
-    build_scene(mesh_results_list, cam_imgs_seq, cam_names, file_name=os.path.join(out_meshes_fn, f"optim_seq"))
 
 
 def _apply_occlusion_gating(optim_cfg, enable_via_cli=False):
