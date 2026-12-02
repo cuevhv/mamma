@@ -9,7 +9,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"          # gui/
-REPO_ROOT="$(cd "$ROOT/.." && pwd)"                              # mamma_release/
 cd "$ROOT"
 
 # Default data dir lives inside gui/var/ — keeps GUI state next to the
@@ -25,26 +24,8 @@ mkdir -p "$MAMMA_DATA_DIR"
 export MAMMA_INTERFACE_DIR="${MAMMA_INTERFACE_DIR:-$MAMMA_DATA_DIR/interface}"
 mkdir -p "$MAMMA_INTERFACE_DIR/capture_jsons" "$MAMMA_INTERFACE_DIR/task_jsons" "$MAMMA_INTERFACE_DIR/samples/tasks"
 
-# Seed the preset picker on first launch by copying the parent repo's
-# example task files into samples/tasks/. Skipped if the dir already
-# has presets — user-added presets are never overwritten.
-if [ -z "$(ls -A "$MAMMA_INTERFACE_DIR/samples/tasks" 2>/dev/null)" ]; then
-  for f in "$REPO_ROOT"/configs/examples/quick_tasks/140725_Breakdance.yaml \
-           "$REPO_ROOT"/configs/examples/tasks/140725_Breakdance.yaml; do
-    if [ -f "$f" ]; then
-      cp "$f" "$MAMMA_INTERFACE_DIR/samples/tasks/"
-      echo "==> seeded preset: $(basename "$f")"
-    fi
-  done
-fi
-
-# Default task template the New Task form falls back to when nothing is
-# selected. Points at the example task that ships in configs/examples/.
-export MAMMA_DEFAULT_TASK_JSON="${MAMMA_DEFAULT_TASK_JSON:-$REPO_ROOT/configs/examples/quick_tasks/140725_Breakdance.yaml}"
-
 echo "==> MAMMA_DATA_DIR=$MAMMA_DATA_DIR"
 echo "==> MAMMA_INTERFACE_DIR=$MAMMA_INTERFACE_DIR"
-echo "==> MAMMA_DEFAULT_TASK_JSON=$MAMMA_DEFAULT_TASK_JSON"
 
 _cleaned=0
 cleanup() {
