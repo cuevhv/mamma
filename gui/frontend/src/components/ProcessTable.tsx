@@ -40,6 +40,9 @@ export interface ProcessRow {
    *  the Queued process status). Surfaced as "Queued · #N" next to
    *  the row's status badge so the user sees their place in line. */
   queuePosition?: number;
+  /** What a cluster submit in progress last reported; shown as a line under
+   *  the task while its steps still wait. */
+  submitNote?: string;
   createdAt?: string;
   /** Actual frame / camera counts for this (task, sequence), written on the
    *  ma_cap row once that step finishes. Null until ma_cap completes, for
@@ -529,9 +532,10 @@ export function ProcessTable({ rows, steps, onCellClick, selected, onBrowseOutpu
                 // Stop/Restart enabled state on the group-start row (this single
                 // row's status would be wrong, e.g. seq A done while B runs).
                 const taskStatus = taskStatusById.get(row.taskId) ?? status;
+                const showNote = isGroupStart && !!row.submitNote;
                 return (
                   <Fragment key={rowKey}>
-                  <tr className={`group border-b border-border-subtle/60 ${stripeBg} hover:bg-surface-3/40 transition-colors ${isGroupStart && idx > 0 ? 'border-t border-border' : ''}`}>
+                  <tr className={`group ${showNote ? '' : 'border-b border-border-subtle/60'} ${stripeBg} hover:bg-surface-3/40 transition-colors ${isGroupStart && idx > 0 ? 'border-t border-border' : ''}`}>
                     <td className={`sticky left-0 ${stripeBg} group-hover:bg-surface-3/40 px-4 py-3 whitespace-nowrap z-10 transition-colors`}>
                       {isGroupStart && (<>
                       <button
@@ -732,6 +736,17 @@ export function ProcessTable({ rows, steps, onCellClick, selected, onBrowseOutpu
                       </td>
                     )}
                   </tr>
+                  {showNote && (
+                    <tr className={`border-b border-border-subtle/60 ${stripeBg}`}>
+                      <td />
+                      <td colSpan={99} className="px-4 pb-2.5">
+                        <div className="-mt-1.5 flex items-center gap-2 text-[12px] text-foreground-muted">
+                          <span className="inline-block w-1.5 h-1.5 rounded-full bg-status-pending animate-pulse" />
+                          Cluster submit: {row.submitNote}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                   </Fragment>
                 );
               })}
@@ -893,6 +908,7 @@ export function buildProcessRows<T extends {
   captureJsonPath?: string;
   presetPath?: string | null;
   queuePosition?: number;
+  submitNote?: string;
   createdAt?: string;
   processType: string;
   processId: string;
@@ -918,6 +934,7 @@ export function buildProcessRows<T extends {
         captureJsonPath: r.captureJsonPath,
         presetPath: r.presetPath ?? null,
         queuePosition: r.queuePosition,
+        submitNote: r.submitNote,
         createdAt: r.createdAt,
         numFrames: r.numFrames ?? null,
         numCameras: r.numCameras ?? null,

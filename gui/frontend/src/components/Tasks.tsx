@@ -40,6 +40,9 @@ interface HistoryTask {
    *  for tasks whose runner hasn't been spawned yet. Backend computes
    *  this from the in-memory queue and decorates the history response. */
   queuePosition?: number;
+  /** What a cluster submit in progress last reported (copying code or model
+   *  files). Present only while the task's steps still wait. */
+  submitNote?: string;
   username: string;
   createdAt: string;
   sequences: HistorySequence[];
@@ -157,6 +160,7 @@ export function Tasks({ onSubmitted, onBrowseOutputs, initialSubView }: Props) {
       taskId: string; seqName: string; captureName: string; captureJsonPath?: string;
       presetPath?: string | null;
       queuePosition?: number;
+      submitNote?: string;
       createdAt?: string;
       processType: string; processId: string; status: string;
       pid?: string | null; outFile?: string | null; errFile?: string | null;
@@ -173,6 +177,7 @@ export function Tasks({ onSubmitted, onBrowseOutputs, initialSubView }: Props) {
             captureJsonPath: run.captureJsonPath,
             presetPath: run.presetPath ?? null,
             queuePosition: run.queuePosition,
+            submitNote: run.submitNote,
             createdAt: run.createdAt,
             processType: p.processType,
             processId: p.processId,

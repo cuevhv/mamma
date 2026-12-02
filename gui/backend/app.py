@@ -2103,6 +2103,25 @@ def start_task():
     return jsonify({"message": "Task queued", "taskId": task_id}), 201
 
 
+def _submit_note(task: dict) -> str | None:
+    """What a cluster submit last reported, while the task's steps still wait.
+
+    A submit copies code and model files before any job is queued, which can
+    take minutes; the steps show as Waiting throughout.
+    """
+    procs = [p for s in task.get("sequences", []) for p in s["processes"]]
+    statuses = {p["status"] for p in procs}
+    if "Waiting" not in statuses or statuses & {"Queued", "Running"}:
+        return None
+    out_file = next((p["outFile"] for p in procs if p["outFile"]), "")
+    if not out_file:
+        return None
+    from inference.cluster.remote import submit_progress
+    # <jobs_log_dir>/<user>/<task>/<step>/<seq>.out sits two levels below runner.log
+    task_log_dir = os.path.dirname(os.path.dirname(out_file))
+    return submit_progress(os.path.join(task_log_dir, "runner.log"))
+
+
 @app.route("/api/tasks/history", methods=["GET"])
 def get_task_history():
     try:
@@ -2110,6 +2129,7 @@ def get_task_history():
         # Decorate any task whose runner hasn't been spawned yet with
         # its 1-indexed queue position. Frontend renders "Queued · #N"
         # when this is set. Tasks not in the queue get None.
+        running = _task_queue.running_pids()
         for t in tasks:
             try:
                 tid = int(t.get("taskId") or t.get("task_id") or 0)
@@ -2119,6 +2139,11 @@ def get_task_history():
                 pos = _task_queue.queue_position(tid)
                 if pos is not None:
                     t["queuePosition"] = pos
+                # Only while the runner lives: a submit that died must not
+                # leave its last progress line on the row.
+                note = _submit_note(t) if tid in running else None
+                if note:
+                    t["submitNote"] = note
         return jsonify(tasks)
     except Exception as e:
         print(f"Error fetching task history: {e}")

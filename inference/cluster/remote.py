@@ -329,6 +329,33 @@ def submit_remote(
     )
 
 
+def submit_progress(runner_log: str) -> Optional[str]:
+    """What a submit still in progress last reported in the task's runner log.
+
+    None when no submit is under way: none started, or the DAG is submitted.
+    """
+    try:
+        with open(runner_log, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            # shortcut: reads the last 4 MB only, a longer download log hides the note
+            f.seek(max(0, f.tell() - 4_000_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    note = None
+    for line in lines:
+        if not line.startswith("[cluster] "):
+            continue
+        body = line[len("[cluster] "):]
+        if body.startswith("submitting task "):
+            note = body
+        elif body.startswith("DAG "):
+            note = None
+        elif note is not None:
+            note = body
+    return note
+
+
 def _load_task_config(task_path: str) -> dict:
     with open(task_path, "r", encoding="utf-8") as f:
         text = f.read()

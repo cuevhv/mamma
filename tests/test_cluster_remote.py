@@ -742,6 +742,27 @@ def test_docker_steps_get_the_repo_hf_cache_by_its_container_path(tmp_path, monk
     assert flag not in engines.build_command(Builder(), "s")[0]
 
 
+def test_submit_progress_follows_the_submit_and_ends_with_the_dag(tmp_path):
+    log = tmp_path / "runner.log"
+    assert remote_mod.submit_progress(str(log)) is None  # no log yet
+
+    def note(text):
+        log.write_text(text)
+        return remote_mod.submit_progress(str(log))
+
+    start = "[cluster] submitting task 7 to profile 'c' (me@host)\n"
+    assert note("[status] ma_cap[s] -> Running\n") is None  # a local run
+    assert note(start) == "submitting task 7 to profile 'c' (me@host)"
+    copying = start + "[cluster] code sync: 2 file(s) updated on 'c' (a.py, b.py)\n" \
+        "[cluster] model files: copying 3 file(s) to 'c', this can take a few minutes (x)\n" \
+        "Fetching 3 files:  33%|###\n"
+    assert note(copying).startswith("model files: copying 3 file(s)")
+    done = copying + "[cluster] DAG 123.0, 5 nodes, status log /ws/dag/7/status\n" \
+        "[cluster] task 7 finished (stopped=False)\n"
+    assert note(done) is None
+    assert note(done + start) is not None  # a restart submits again
+
+
 def test_ssh_transport_sync_path_argv(tmp_path, monkeypatch):
     from inference.cluster import transport as transport_mod
     calls = []
