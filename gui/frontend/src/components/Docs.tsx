@@ -116,7 +116,7 @@ bash data/download_example.sh
 
 # 3. Run end-to-end
 python -m inference run \\
-  --preset  configs/examples/presets/quick.yaml \\
+  --cfg     configs/examples/presets/quick.yaml \\
   --capture configs/examples/captures/mamma_example.json \\
   --out-tag demo -v`}</Code>
             <p>

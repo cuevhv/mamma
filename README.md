@@ -78,7 +78,7 @@ Entry point: `python -m inference run` (source: [`inference/cli/run.py`](inferen
 
 | Argument               | What it is                                                                                  |
 |------------------------|---------------------------------------------------------------------------------------------|
-| `--cfg` / `--preset`   | Pipeline-configuration YAML: declares which steps run and their hyperparameters. Capture-independent. ([what a preset is + how to modify one](docs/CONFIGS.md)) |
+| `--cfg`                | Pipeline-configuration YAML: declares which steps run and their hyperparameters. Capture-independent. ([what a preset is + how to modify one](docs/CONFIGS.md)) |
 | `--footage`            | Dataset root containing sequence subdirs (use with `--seq_name` + `--calib`). ([layout reference](docs/YOUR-DATA.md#1-lay-out-your-footage)) |
 | `--seq_name`           | One sequence subdirectory name under `--footage` to process (one run = one sequence).      |
 | `--calib`              | Calibration file (`.yaml` / `.xcp` / OpenCV `.json`); applies to every sequence under `--footage`. ([format reference](docs/YOUR-DATA.md#2-author-the-calibration-file)) |

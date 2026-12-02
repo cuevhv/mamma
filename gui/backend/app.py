@@ -44,7 +44,7 @@ from inference.env import bootstrap_env  # noqa: E402
 bootstrap_env()
 
 # Shared preset/run-config materializer (same code path the CLI's
-# ``run --preset … --capture …`` uses) — keeps GUI submissions and CLI
+# ``run --cfg … --capture …`` uses) — keeps GUI submissions and CLI
 # invocations consistent in how a preset binds to a capture.
 from inference.config import materialize_run_config  # noqa: E402
 
@@ -1994,7 +1994,7 @@ def start_task():
         src_step_dirs = None
 
     # Build the bound run config via the shared materializer (same code
-    # path the CLI's ``run --preset … --capture …`` uses).
+    # path the CLI's ``run --cfg … --capture …`` uses).
     try:
         os.makedirs(RUN_CONFIG_DIR, exist_ok=True)
         capture_data = load_config_file(capture_json_path)

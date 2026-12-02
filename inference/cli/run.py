@@ -6,7 +6,7 @@ Two input forms are supported:
    fully-bound run config (capture_json embedded). Typically used to
    re-run a config persisted by the GUI under ``run_configs/``.
 
-2. ``--preset <preset.yaml> --capture <capture.json>`` — preferred.
+2. ``--cfg <preset.yaml> --capture <capture.json>`` — preferred.
    The preset is a capture-independent template; the capture supplies
    the binding. They are merged in memory and the resulting run config
    is written to a temp file before dispatch (the runner re-reads it

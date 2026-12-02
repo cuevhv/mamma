@@ -212,12 +212,12 @@ A **run** is the executed work. A **run config** is the frozen file that capture
 The pipeline runner takes one path either way:
 
 ```
-python -m inference run --preset <preset>.yaml --capture <capture>.json --out-tag run01 -v
+python -m inference run --cfg <preset>.yaml --capture <capture>.json --out-tag run01 -v
 # or, for an already-bound run config (e.g. one saved by the GUI):
 python -m inference run --task gui/var/interface/run_configs/run_42.json
 ```
 
-The CLI rejects mixing `--task` with `--preset/--capture`. `--preset` requires `--capture` and vice versa. Internally, `--preset+--capture` is merged in memory by `inference.config.materialize_run_config()` and written to a temp file before dispatch, the same code path the GUI's submit flow uses.
+The CLI rejects mixing `--task` with `--cfg/--capture`. `--cfg` requires `--capture` (or `--footage` + `--seq_name` + `--calib`). Internally, `--cfg+--capture` is merged in memory by `inference.config.materialize_run_config()` and written to a temp file before dispatch, the same code path the GUI's submit flow uses.
 
 Shipped presets ([`configs/examples/presets/`](../configs/examples/presets/)) are YAML; everything the GUI writes (saved presets, frozen run configs) is JSON. Both loaders (`inference/config.py:load_run_config`, `gui/backend/config_io.py:load_config_file`) accept either format.
 
@@ -231,7 +231,7 @@ the full pipeline completes quickly:
 
 ```
 python -m inference run \
-  --preset configs/examples/presets/quick.yaml \
+  --cfg configs/examples/presets/quick.yaml \
   --capture configs/examples/captures/140725_Breakdance.json \
   --out-tag smoke -v
 ```

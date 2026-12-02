@@ -268,7 +268,7 @@ def materialize_run_config(
     """Bind a capture-independent preset to a capture, producing a run config.
 
     The preset declares steps + hyperparameters; the capture declares
-    sequences + calibration. Both the CLI (``run --preset … --capture …``)
+    sequences + calibration. Both the CLI (``run --cfg … --capture …``)
     and the GUI's submit flow go through this single code path, so the
     materialization rules stay consistent across surfaces.
 

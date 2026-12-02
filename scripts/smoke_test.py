@@ -60,7 +60,7 @@ if str(_REPO_ROOT) not in sys.path:
 # → ma_vis) with the new ma_cap-centric frame range plumbing.
 #
 # Two files now: a capture-independent preset and the capture it binds to.
-# Run as: ``python -m inference run --preset <preset> --capture <capture>``.
+# Run as: ``python -m inference run --cfg <preset> --capture <capture>``.
 _FIXTURE_PRESET = _REPO_ROOT / "configs" / "examples" / "presets" / "quick.yaml"
 _FIXTURE_CAPTURE = _REPO_ROOT / "configs" / "examples" / "captures" / "140725_Breakdance.json"
 _FIXTURE_SEQ = "140725_Breakdance_Improv_1_03684_03686_1"
