@@ -17,7 +17,7 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
-from ..assets import ASSETS, HF_CACHE_DIR, HFHubSource
+from ..assets import ASSETS, HF_CACHE_DIR, REPO_DATA_FILES, HFHubSource
 from ..env import bootstrap_env, repo_root
 from .profile import ClusterProfile
 from .resources import apply_resources
@@ -110,6 +110,10 @@ def sync_assets(tr: Transport, profile: ClusterProfile,
                  else os.environ.get(a.env_key, ""))
         if os.path.exists(local):
             jobs.append((a.default, local, posixpath.join(remote_repo, a.default), False))
+    for rel in REPO_DATA_FILES:
+        local = os.path.join(local_repo or str(repo_root()), rel)
+        if os.path.exists(local):
+            jobs.append((rel, local, posixpath.join(remote_repo, rel), False))
     for src in hf_sources:
         folder = "models--" + src.model_id.replace("/", "--")
         label = posixpath.join(HF_CACHE_DIR, folder)

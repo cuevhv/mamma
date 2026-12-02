@@ -578,7 +578,7 @@ def test_sync_code_reports_and_dry_run_compares(tmp_path):
 
 
 def test_sync_assets_copies_model_files_and_deletes_nothing(tmp_path):
-    from inference.assets import get_asset
+    from inference.assets import REPO_DATA_FILES, get_asset
     from inference.cluster.remote import sync_assets
     from inference.cluster.profile import ClusterProfile
     ckpt = get_asset("sam2").default                    # a file asset
@@ -589,12 +589,15 @@ def test_sync_assets_copies_model_files_and_deletes_nothing(tmp_path):
     (local / body / "smplx").mkdir(parents=True)
     (tmp_path / "elsewhere.npz").write_text("model")
     os.symlink(tmp_path / "elsewhere.npz", local / body / "smplx" / "m.npz")
+    shipped = REPO_DATA_FILES[0]                        # in the repo, under data/
+    (local / shipped).parent.mkdir(parents=True)
+    (local / shipped).write_text("parts")
     (remote / body).mkdir(parents=True)
     (remote / body / "only_on_cluster.txt").write_text("keep")
     prof = ClusterProfile(name="t", host="", transport="local",
                           workspace_root=str(tmp_path / "ws"), repo_dir=str(remote))
     tr = LocalTransport()
-    expected = sorted([ckpt, f"{body}/smplx/m.npz"])
+    expected = sorted([ckpt, f"{body}/smplx/m.npz", shipped])
 
     assert sorted(sync_assets(tr, prof, str(local), dry_run=True)) == expected
     assert not (remote / ckpt).exists()                              # compare only
@@ -604,6 +607,22 @@ def test_sync_assets_copies_model_files_and_deletes_nothing(tmp_path):
     assert copied.read_text() == "model" and not copied.is_symlink()
     assert (remote / body / "only_on_cluster.txt").read_text() == "keep"
     assert sync_assets(tr, prof, str(local)) == []                   # in sync
+
+
+def test_repo_data_files_are_the_tracked_files_under_data():
+    """The code sync skips data/, so every file the repository ships there has to be listed."""
+    import subprocess
+    from inference.assets import REPO_DATA_FILES
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        out = subprocess.run(["git", "ls-files", "data"], cwd=repo, capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("not a git checkout")
+    tracked = [f for f in out.stdout.split() if not os.path.basename(f).startswith("download_")
+               and os.path.basename(f) != ".gitkeep"]
+    if not tracked:
+        pytest.skip("not a git checkout")
+    assert sorted(tracked) == sorted(REPO_DATA_FILES)
 
 
 def _fake_hf_model(hub, src, payload="w"):
@@ -693,6 +712,34 @@ def test_steps_use_the_repo_hf_cache_only_when_it_holds_a_model(tmp_path, monkey
     assert env["HF_HUB_CACHE"] == env["APPTAINERENV_HF_HUB_CACHE"] == str(tmp_path / HF_CACHE_DIR)
     monkeypatch.setenv("HF_HUB_CACHE", "/mine")
     assert engines._child_env()["HF_HUB_CACHE"] == "/mine"         # explicit wins
+
+
+def test_docker_steps_get_the_repo_hf_cache_by_its_container_path(tmp_path, monkeypatch):
+    from inference import engines
+    from inference.assets import HF_CACHE_DIR
+    monkeypatch.setattr(engines, "repo_root", lambda: tmp_path)
+
+    class Builder:
+        step_name, engine, docker_image = "ma_masks", "docker", "mamma:test"
+        mounts = [f"{tmp_path}:/repo"]
+
+        def build_argv(self, seq):
+            return ["run_ma_masks.py", "--seq_name", seq]
+
+        def binds(self):
+            return self.mounts
+
+        def container_cwd(self):
+            return "/repo/segmentation"
+
+    flag = f"HF_HUB_CACHE=/repo/{HF_CACHE_DIR}"
+    (tmp_path / HF_CACHE_DIR).mkdir(parents=True)
+    assert flag not in engines.build_command(Builder(), "s")[0]    # empty folder
+    (tmp_path / HF_CACHE_DIR / "models--a--b").mkdir()
+    cmd = engines.build_command(Builder(), "s")[0]
+    assert cmd[cmd.index(flag) - 1] == "-e" and cmd.index(flag) < cmd.index("mamma:test")
+    Builder.mounts = ["/data:/data"]                               # repo not mounted
+    assert flag not in engines.build_command(Builder(), "s")[0]
 
 
 def test_ssh_transport_sync_path_argv(tmp_path, monkeypatch):

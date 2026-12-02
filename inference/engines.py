@@ -46,6 +46,16 @@ _current_proc: Optional[subprocess.Popen] = None
 _STRIPPED_PREFIXES = ("MAMMA_",)
 
 
+def _repo_hf_cache() -> Optional[Path]:
+    """The Hugging Face cache inside the repo (a cluster submit fills it).
+
+    Only once it holds a model, so an empty folder never hides the user's
+    own cache.
+    """
+    hub = repo_root() / HF_CACHE_DIR
+    return hub if any(hub.glob("models--*")) else None
+
+
 def _child_env() -> dict:
     """Return os.environ with the ``MAMMA_*`` keys removed.
 
@@ -72,11 +82,9 @@ def _child_env() -> dict:
     # and ETA stay visible, the spam does not. setdefault: callers can still
     # override, and TQDM_DISABLE=1 silences bars entirely if someone wants.
     env.setdefault("TQDM_MININTERVAL", "30")
-    # A Hugging Face cache inside the repo (a cluster submit fills it) is
-    # where the steps load those models from. Only once it holds a model, so
-    # an empty folder never hides the user's own cache.
-    hub = repo_root() / HF_CACHE_DIR
-    if any(hub.glob("models--*")):
+    # The steps load their Hugging Face models from the repo's cache.
+    hub = _repo_hf_cache()
+    if hub:
         env.setdefault("HF_HUB_CACHE", str(hub))
         # The prefixed copy reaches an Apptainer container even where the
         # host environment is not passed in.
@@ -258,6 +266,10 @@ def build_command(builder: StepBuilder, seq_name: str) -> Tuple[List[str], Optio
     # ``-e VAR`` without a value copies it from the docker CLI's own env,
     # which is exactly _child_env() here.
     env_flags = ["-e", "MPLBACKEND", "-e", "TQDM_MININTERVAL"]
+    # The repo's Hugging Face cache, by its path inside the container. The
+    # host's own HF_HUB_CACHE is never forwarded: its path may not be mounted.
+    if _repo_hf_cache() and f"{repo_root()}:/repo" in volumes:
+        env_flags += ["-e", f"HF_HUB_CACHE=/repo/{HF_CACHE_DIR}"]
     cmd = [
         "docker", "run", "--rm", "--gpus", "all", *user_flags, *env_flags,
         "-w", builder.container_cwd(), *volumes, image, "python", *argv,

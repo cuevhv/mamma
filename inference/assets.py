@@ -381,6 +381,11 @@ CLIP_SOURCE = HFHubSource(
     files=("open_clip_model.safetensors",),
 )
 
+# Files under data/ that ship with the repository. The cluster code sync
+# skips data/, so a submit copies them with the model files. ma_3d reads the
+# body-part indices from the folder of the downsampled vertices.
+REPO_DATA_FILES = ("data/body_models/downsampled_verts/smplx_512_body_parts.npz",)
+
 # Hugging Face hub cache inside the repo. When it holds models, the steps
 # load from it instead of the user's own cache (see inference/engines.py). A
 # cluster submit fills it in the cluster repo.
