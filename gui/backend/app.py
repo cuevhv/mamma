@@ -1880,7 +1880,7 @@ def start_task():
         else os.path.join(MOUNT_POINT, data["taskJsonPath"])
     )
     # Empty or relative form value → land in the repo-local default
-    # (./var/output/<form value>). Absolute paths pass through (os.path.join
+    # (<repo>/output/<form value>). Absolute paths pass through (os.path.join
     # discards earlier components when a later one is absolute).
     output_dir = os.path.join(DEFAULT_OUTPUT_DIR, data.get("outputDir", ""))
     seq_names = data.get("seqNames")

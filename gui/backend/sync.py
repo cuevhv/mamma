@@ -60,7 +60,7 @@ def scan_output_dirs(output_root: str, all_steps: Iterable[str]) -> dict[str, di
             ...
         }
 
-    `output_root` is the user's `MAMMA_OUTPUT_DIR` (or the default `var/output/`).
+    `output_root` is the user's `MAMMA_OUTPUT_DIR` (or the default `<repo>/output/`).
     """
     if not output_root or not os.path.isdir(output_root):
         return {}

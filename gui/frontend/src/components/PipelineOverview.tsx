@@ -57,7 +57,7 @@ export function PipelineOverview({ compact = false }: Props) {
             icon={<Move3d className={compact ? 'w-4 h-4' : 'w-5 h-5'} />}
             label="3D Fitting"
             ident="ma_3d"
-            desc="Cross-view matching and SMPL-X fitting (optimization) to the multi-view 2D landmarks."
+            desc="SMPL-X fitting (optimization) to the multi-view 2D landmarks."
           />
           <PipelineStep compact={compact}
             num="5"

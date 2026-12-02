@@ -1076,7 +1076,7 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
                 type="text"
                 value={outputDir}
                 onChange={(e) => setOutputDir(e.target.value)}
-                placeholder="optional — defaults to ./var/output/"
+                placeholder="optional — defaults to <repo>/output/"
                 className="w-full bg-surface-2 border border-border rounded-md px-3 py-2 pr-9 text-foreground text-sm focus:outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20 transition-colors placeholder:text-foreground-faint"
               />
               <Folder className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground-subtle pointer-events-none" />

@@ -191,9 +191,9 @@ _STEP_SETTINGS: dict[str, list[Setting]] = {
             choices=[
                 {"value": "auto", "label": "Auto (recommended)",
                  "description": "On for calibrated captures with 5 or more cameras and "
-                                "2 or more people; off otherwise."},
+                                "2 to 6 people; off otherwise."},
                 {"value": "true", "label": "On",
-                 "description": "Run it on any calibrated capture with 2 or more people."},
+                 "description": "Run it on any calibrated capture with 2 to 6 people."},
                 {"value": "false", "label": "Off",
                  "description": "Skip it to finish sooner, at the risk of people swapping "
                                 "identity in some cameras."},
