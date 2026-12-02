@@ -646,6 +646,11 @@ export function PresetDigestCard({ digest, overrides, onOverridesChange, onPrese
                       and the MAMMA environment on its shared storage. Other schedulers, such as Slurm,
                       are not supported. Setup guide: docs/CLUSTER.md.
                     </p>
+                    <p className="text-[11px] text-foreground-muted leading-snug">
+                      The first submit to a cluster copies the model files (several GB) to its
+                      workspace. This can take several minutes, and the steps show as Waiting
+                      meanwhile. Later submits skip the copy.
+                    </p>
                     {effCluster && (
                       <div className="flex items-center gap-2 text-[12px]">
                         <span className={`inline-block w-1.5 h-1.5 rounded-full ${
