@@ -11,6 +11,7 @@ Example (run from the repo root):
 """
 import os
 import sys
+import argparse
 
 # Make ``capture`` importable regardless of the launch dir. The repo
 # root is the parent of ``landmarks/``; both are derived from __file__
@@ -19,6 +20,99 @@ _LANDMARKS_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(_LANDMARKS_DIR)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
+
+def parser():
+    args = argparse.ArgumentParser(
+        description="Run 2D dense landmarks. Accepts three input modes "
+                    "(mutually exclusive): --img_folder (NPZ manifest from "
+                    "ma_cap), --videos_dir (one MP4 per camera), or "
+                    "--images_root_dir (one directory per camera).",
+    )
+    # Tri-mode input flags (exactly one required).
+    args.add_argument('--img_folder', type=str, default=None,
+                      help='Chained mode: <ma_cap_out>/<seq>/gt/ — NPZ manifest with img_abs_path per camera.')
+    args.add_argument('--videos_dir', type=str, default=None,
+                      help='Standalone mode: directory of <cam_name>.mp4 files.')
+    args.add_argument('--images_root_dir', type=str, default=None,
+                      help='Standalone mode: directory of <cam_name>/*.{jpg,png} subdirectories.')
+    args.add_argument('--calibration', type=str, default=None,
+                      help='Optional calibration file (yaml/xcp/json). Overrides the '
+                           'distortion source for --undistort; if omitted, --undistort '
+                           'falls back to the per-camera distortion in the ma_cap NPZ '
+                           '(chained --ma_cap_dir mode).')
+    args.add_argument('--undistort', action='store_true',
+                      help='Undistort frames (any supported lens model) before running '
+                           'the landmark network. Coefficients come from --calibration '
+                           'when given, else from the per-camera NPZ. No-op for cameras '
+                           'with no distortion data. Default off. CAUTION: the network '
+                           'was trained on distorted frames, so undistorted input is '
+                           'out-of-distribution and measurably worsens the 3D fit — '
+                           'prefer undistorting on the ma_vis (overlay) side.')
+    args.add_argument('--start', type=int, default=None,
+                      help='First frame index to process (0-based, inclusive). '
+                           'Default: 0 (process from the beginning).')
+    args.add_argument('--end', type=int, default=None,
+                      help='Last frame index to process (0-based, exclusive). '
+                           'Default: process all frames.')
+    # Existing args.
+    args.add_argument('--config_path', type=str, default='configs/train/models_2d/config_mammanet_mask_512.yaml', help='train config file path')
+    args.add_argument('--task', type=str, default='landmarks_2d_dense_512', help='train task')
+    args.add_argument('--weights', type=str, help='checkpoint weights')
+    args.add_argument('--out_folder', type=str, default='out', help='out folder name')
+    args.add_argument('--seq_name', type=str, default='', help='sequence name')
+    args.add_argument('--dataset_name', type=str, default='', help='dataset name')
+    args.add_argument('--camera_id', type=str, default='', help='camera id number')
+    args.add_argument('--mask_path', type=str, default=None, help='path to detectron2 mask model')
+    args.add_argument('--video_fps', type=float, default=5.0, help='FPS for generated videos')
+    args.add_argument('--cam_names', nargs='*', default=None, help='space-separated camera names (e.g., IOI_01 IOI_02)')
+    args.add_argument('--disable-visualizations', '--disable_visualizations',
+                      dest='disable_visualizations', action='store_true',
+                      help='Skip the per-body 2D-landmark viz frames + preview video. '
+                           'Visualizations are written by default; pass this to turn '
+                           'them off (they are not consumed by downstream steps).')
+    # Deprecated alias, kept so older presets / run-configs keep working:
+    # --save_cam_output (now the default) / --no-save_cam_output still toggle
+    # the same visualizations. Hidden from --help in favour of
+    # --disable-visualizations; default None = "not passed".
+    args.add_argument('--save_cam_output', action=argparse.BooleanOptionalAction,
+                      default=None, help=argparse.SUPPRESS)
+    args.add_argument('--downsampled-verts', dest='downsampled_verts',
+                      default='assets/verts_512.pkl',
+                      help='Path to verts_512.pkl. Previously hard-coded to '
+                           'assets/verts_512.pkl; the inference runner injects '
+                           'this from MAMMA_DOWNSAMPLED_VERTS_PKL.')
+    args.add_argument('--tensorrt', action='store_true',
+                      help='Compile the landmark network to a TensorRT engine for a faster '
+                           'forward (~5x FP16). NVIDIA-only, and the FP16 speedup needs a '
+                           'Volta-or-newer GPU (tensor cores); falls back to PyTorch when '
+                           'torch-tensorrt is unavailable. Best for long / many-camera runs '
+                           '(the one-time engine build amortizes over all frames).')
+    args.add_argument('--tensorrt-fp32', dest='tensorrt_fp32', action='store_true',
+                      help='With --tensorrt, use FP32 (~2x, near-exact) instead of FP16 (~5x).')
+    parsed = args.parse_args()
+
+    # Post-parse mutex: exactly one input mode.
+    input_flags = [
+        ("--img_folder", parsed.img_folder),
+        ("--videos_dir", parsed.videos_dir),
+        ("--images_root_dir", parsed.images_root_dir),
+    ]
+    set_flags = [name for name, val in input_flags if val]
+    if len(set_flags) == 0:
+        raise SystemExit(
+            "error: one of --img_folder / --videos_dir / --images_root_dir is required."
+        )
+    if len(set_flags) > 1:
+        raise SystemExit(
+            f"error: {' and '.join(set_flags)} are mutually exclusive; set exactly one."
+        )
+
+    return parsed
+
+
+if __name__ == '__main__':
+    # Parsed before the pipeline imports, so --help needs only the standard library.
+    args = parser()
 
 from dotenv import load_dotenv
 
@@ -55,7 +149,6 @@ from kornia.geometry.transform import warp_affine
 from kornia.filters import gaussian_blur2d
 from utils.post_video_from_imgs import process_sequence
 from utils.collage import labeled_collage
-import argparse
 from collections.abc import Mapping
 from omegaconf import OmegaConf, DictConfig, ListConfig
 
@@ -375,95 +468,6 @@ def process_data(frame_source, detector, device, model, cfg, out_folder, save_ca
              visibilities=visibilities, contacts=contacts, floor_contacts=floor_contacts, **gt)
     if mask_reader is not None:
         mask_reader.close()
-
-
-def parser():
-    args = argparse.ArgumentParser(
-        description="Run 2D dense landmarks. Accepts three input modes "
-                    "(mutually exclusive): --img_folder (NPZ manifest from "
-                    "ma_cap), --videos_dir (one MP4 per camera), or "
-                    "--images_root_dir (one directory per camera).",
-    )
-    # Tri-mode input flags (exactly one required).
-    args.add_argument('--img_folder', type=str, default=None,
-                      help='Chained mode: <ma_cap_out>/<seq>/gt/ — NPZ manifest with img_abs_path per camera.')
-    args.add_argument('--videos_dir', type=str, default=None,
-                      help='Standalone mode: directory of <cam_name>.mp4 files.')
-    args.add_argument('--images_root_dir', type=str, default=None,
-                      help='Standalone mode: directory of <cam_name>/*.{jpg,png} subdirectories.')
-    args.add_argument('--calibration', type=str, default=None,
-                      help='Optional calibration file (yaml/xcp/json). Overrides the '
-                           'distortion source for --undistort; if omitted, --undistort '
-                           'falls back to the per-camera distortion in the ma_cap NPZ '
-                           '(chained --ma_cap_dir mode).')
-    args.add_argument('--undistort', action='store_true',
-                      help='Undistort frames (any supported lens model) before running '
-                           'the landmark network. Coefficients come from --calibration '
-                           'when given, else from the per-camera NPZ. No-op for cameras '
-                           'with no distortion data. Default off. CAUTION: the network '
-                           'was trained on distorted frames, so undistorted input is '
-                           'out-of-distribution and measurably worsens the 3D fit — '
-                           'prefer undistorting on the ma_vis (overlay) side.')
-    args.add_argument('--start', type=int, default=None,
-                      help='First frame index to process (0-based, inclusive). '
-                           'Default: 0 (process from the beginning).')
-    args.add_argument('--end', type=int, default=None,
-                      help='Last frame index to process (0-based, exclusive). '
-                           'Default: process all frames.')
-    # Existing args.
-    args.add_argument('--config_path', type=str, default='configs/train/models_2d/config_mammanet_mask_512.yaml', help='train config file path')
-    args.add_argument('--task', type=str, default='landmarks_2d_dense_512', help='train task')
-    args.add_argument('--weights', type=str, help='checkpoint weights')
-    args.add_argument('--out_folder', type=str, default='out', help='out folder name')
-    args.add_argument('--seq_name', type=str, default='', help='sequence name')
-    args.add_argument('--dataset_name', type=str, default='', help='dataset name')
-    args.add_argument('--camera_id', type=str, default='', help='camera id number')
-    args.add_argument('--mask_path', type=str, default=None, help='path to detectron2 mask model')
-    args.add_argument('--video_fps', type=float, default=5.0, help='FPS for generated videos')
-    args.add_argument('--cam_names', nargs='*', default=None, help='space-separated camera names (e.g., IOI_01 IOI_02)')
-    args.add_argument('--disable-visualizations', '--disable_visualizations',
-                      dest='disable_visualizations', action='store_true',
-                      help='Skip the per-body 2D-landmark viz frames + preview video. '
-                           'Visualizations are written by default; pass this to turn '
-                           'them off (they are not consumed by downstream steps).')
-    # Deprecated alias, kept so older presets / run-configs keep working:
-    # --save_cam_output (now the default) / --no-save_cam_output still toggle
-    # the same visualizations. Hidden from --help in favour of
-    # --disable-visualizations; default None = "not passed".
-    args.add_argument('--save_cam_output', action=argparse.BooleanOptionalAction,
-                      default=None, help=argparse.SUPPRESS)
-    args.add_argument('--downsampled-verts', dest='downsampled_verts',
-                      default='assets/verts_512.pkl',
-                      help='Path to verts_512.pkl. Previously hard-coded to '
-                           'assets/verts_512.pkl; the inference runner injects '
-                           'this from MAMMA_DOWNSAMPLED_VERTS_PKL.')
-    args.add_argument('--tensorrt', action='store_true',
-                      help='Compile the landmark network to a TensorRT engine for a faster '
-                           'forward (~5x FP16). NVIDIA-only, and the FP16 speedup needs a '
-                           'Volta-or-newer GPU (tensor cores); falls back to PyTorch when '
-                           'torch-tensorrt is unavailable. Best for long / many-camera runs '
-                           '(the one-time engine build amortizes over all frames).')
-    args.add_argument('--tensorrt-fp32', dest='tensorrt_fp32', action='store_true',
-                      help='With --tensorrt, use FP32 (~2x, near-exact) instead of FP16 (~5x).')
-    parsed = args.parse_args()
-
-    # Post-parse mutex: exactly one input mode.
-    input_flags = [
-        ("--img_folder", parsed.img_folder),
-        ("--videos_dir", parsed.videos_dir),
-        ("--images_root_dir", parsed.images_root_dir),
-    ]
-    set_flags = [name for name, val in input_flags if val]
-    if len(set_flags) == 0:
-        raise SystemExit(
-            "error: one of --img_folder / --videos_dir / --images_root_dir is required."
-        )
-    if len(set_flags) > 1:
-        raise SystemExit(
-            f"error: {' and '.join(set_flags)} are mutually exclusive; set exactly one."
-        )
-
-    return parsed
 
 
 def sanitize_omegaconf_inplace(cfg):
@@ -792,8 +796,6 @@ def make_videos_from_args(args):
 
 
 if __name__ == '__main__':
-    args = parser()
-
     # Resolve the chained-mode NPZ dir; left None for standalone modes.
     img_folder = (
         os.path.join(args.img_folder, args.seq_name, "gt")

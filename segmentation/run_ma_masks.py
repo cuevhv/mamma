@@ -44,15 +44,6 @@ import sys
 # setting it here keeps direct ``python run_ma_masks.py`` runs safe too.
 os.environ.setdefault("MPLBACKEND", "Agg")
 
-from core.logging import logger
-from process_sequence import (
-    process_seq,
-    load_assignment_config,
-    normalize_cam_names,
-    INIT_FRAME_ID,
-    DEFAULT_ASSIGNMENT_CFG,
-)
-
 
 def main():
     parser = argparse.ArgumentParser(
@@ -147,7 +138,7 @@ SAM backends:
                         help='First frame index to process (0-based, inclusive)')
     parser.add_argument('--end', type=int, default=None,
                         help='Last frame index to process (0-based, exclusive)')
-    parser.add_argument('--init_frame', type=int, default=INIT_FRAME_ID,
+    parser.add_argument('--init_frame', type=int, default=None,
                         help='Frame index for person detection initialization. '
                              'Default: auto-select the best frame per camera (most people detected).')
 
@@ -219,6 +210,19 @@ SAM backends:
                              'per-frame mask PNGs.')
 
     args = parser.parse_args()
+
+    # Imported after the arguments are parsed, so --help needs only the standard library.
+    from core.logging import logger
+    from process_sequence import (
+        process_seq,
+        load_assignment_config,
+        normalize_cam_names,
+        INIT_FRAME_ID,
+        DEFAULT_ASSIGNMENT_CFG,
+    )
+
+    if args.init_frame is None:
+        args.init_frame = INIT_FRAME_ID
 
     if args.yolo_checkpoint:
         args.detector = args.detector or "yolo"

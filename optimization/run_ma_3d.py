@@ -1,16 +1,120 @@
 import os, glob, sys
 import shutil
+import argparse
+
+
+def parser():
+    args = argparse.ArgumentParser(
+        description="Predict 3D pose from 2D keypoints. Accepts either "
+                    "--ma_cap_dir (chained mode) or --calibration combined "
+                    "with --videos_dir / --images_root_dir (standalone mode).",
+    )
+    args.add_argument("--seq_name", type=str)
+    args.add_argument("--ma_2d_dir", type=str, help="Path to the 2D predictions.")
+    args.add_argument("--ma_cap_dir", type=str, default=None,
+                      help="Path to the ma_cap NPZ output (chained mode). "
+                           "Omit and use --calibration for standalone mode.")
+    args.add_argument("--videos_dir", type=str, default=None,
+                      help="Standalone mode: directory of <cam_name>.mp4 files. "
+                           "Requires --calibration.")
+    args.add_argument("--images_root_dir", type=str, default=None,
+                      help="Standalone mode: directory of <cam_name>/*.jpg "
+                           "subdirectories. Requires --calibration.")
+    args.add_argument("--calibration", type=str, default=None,
+                      help="Calibration file (yaml/xcp/json). Required when "
+                           "--ma_cap_dir is not set.")
+    args.add_argument('--config_file', type=str, default="config_files/config.yaml", help="Path to the config file")
+    args.add_argument('--cam_names', type=str, nargs='+', default=[], help="List of camera names (e.g., IOI_01 IOI_02 IOI_03)")
+    args.add_argument('--cam_name_prefix', type=str, default="IOI_", help="Camera name prefix when --cam_names is empty")
+    args.add_argument('--up-axis', '--up_axis', dest='up_axis', type=str, default="z",
+                      choices=["x", "y", "z", "-x", "-y", "-z"],
+                      help="Signed world up axis for the triangulated-points .rrd (default: z).")
+    args.add_argument('--out_path', type=str, required=True, help="Files to process")
+    args.add_argument('--skip_scene_videos', action='store_true',
+                      help="Deprecated: scene videos are rendered in mv-rerun/run_ma_vis.py.")
+    args.add_argument('--start_frame', type=int, default=0,
+                      help="First frame index to use (all earlier frames are excluded from the data).")
+    args.add_argument('--end_frame', type=int, default=None,
+                      help="End frame index exclusive (all later frames are excluded from the data). Omit to use all remaining frames.")
+    args.add_argument('--ignore_start_frames', type=int, default=0,
+                      help="Number of initial frames to exclude from optimization losses (but keep in the output). "
+                           "Unlike --start_frame which removes frames entirely, --ignore_start_frames keeps the frames "
+                           "but does not optimize for them; after fitting, they are filled by copying from the first "
+                           "optimized frame. Applied after --start_frame/--end_frame slicing.")
+    args.add_argument('--skip_detection_analysis', action='store_true',
+                      help="Skip post-run 2D detection analysis plots/CSVs.")
+    args.add_argument('--use-gt', dest='use_gt', action='store_true',
+                      help="Evaluate against ground truth: also compute MPJPE/PVE vs the "
+                           "SMPL-X poses in <ma_cap_dir>/<seq>/gt/global.npz (e.g. the "
+                           "mamma_eval_dance sequences). Off by default — normal captures have "
+                           "no GT, so the fit's prediction is the only output.")
+    args.add_argument('--detection_analysis_top_k', type=int, default=30,
+                      help="Top-K least confident frames to report in detection analysis.")
+    # ── Per-installation paths (previously read from MAMMA_* env vars at
+    # module-import time). Required at the CLI; the pipeline runner
+    # constructs them from the .env file via inference.env.
+    args.add_argument('--smplx-models', dest='smplx_models', required=True,
+                      help="Directory containing SMPL-X lockhead models. "
+                           "Previously MAMMA_SMPLX_LOCKHEAD_MODELS.")
+    args.add_argument('--downsampled-verts', dest='downsampled_verts', required=True,
+                      help="Path to verts_512.pkl. "
+                           "Previously MAMMA_DOWNSAMPLED_VERTS_PKL.")
+    args.add_argument('--bun-models', dest='bun_models', default=None,
+                      help="Directory containing BUN SMPL-X models. "
+                           "Required only when the algorithm config_file "
+                           "has use_bun_model: True. Previously MAMMA_BUN_MODELS.")
+    args.add_argument('--part-mesh', dest='part_mesh', default=None,
+                      help="Directory containing per-part SMPL-X mesh files. "
+                           "Required only when SDF-based loss is enabled. "
+                           "Previously MAMMA_PART_MESH_PATH.")
+    args.add_argument('--occlusion-aware-weights', '--stricter-weights',
+                      dest='occlusion_aware_weights', action='store_true',
+                      help="Opt-in occlusion-aware gating of 2D landmarks in the "
+                           "reprojection loss. Replaces the visibility clamp (vis_clip_value) "
+                           "with a gate that "
+                           "drives the weight of consistently low-visibility (occluded) landmarks "
+                           "toward zero, so the views that actually see a body part dominate. "
+                           "Enables a hybrid soft-gate (tau=0.30) with keep_top_m=1 safety in "
+                           "every optimization stage unless the config sets occlusion_gating "
+                           "explicitly. Default off (behaviour unchanged).")
+    args.add_argument('--use-vposer', '--use_vposer', dest='use_vposer', action='store_true',
+                      help="Opt-in VPoser pose prior. Adds a gentle vposer_recon_loss "
+                           "(weight 0.25) to every optimization stage unless the config already "
+                           "sets it, so the VPoser manifold prior can be enabled on any recipe "
+                           "without editing YAML. Pulls the body pose toward VPoser's learned "
+                           "pose manifold (helps where 2D evidence is weak/occluded; can bias "
+                           "toward typical poses). Requires the VPoser weights "
+                           "(MAMMA_VPOSER_DIR, default data/body_models/vposer/V02_05). Default off.")
+    args.add_argument('--tri-irls', '--tri_irls', dest='tri_irls', action='store_true',
+                      help="Opt-in robust (IRLS) triangulation of the 3D seed: after the plain "
+                           "solve, re-solve with Cauchy weights on each observation's reprojection "
+                           "residual against the cross-view consensus, so a camera that barely "
+                           "sees a person self-suppresses (~hundreds-of-px residuals -> ~0 weight). ")
+    args.add_argument('--tri-outlier-gate', '--tri_outlier_gate', dest='tri_outlier_gate',
+                      action='store_true',
+                      help="Opt-in temporal outlier gate on the triangulated 3D seed: detect "
+                           "isolated frames where a majority of cameras agree on a wrong 3D "
+                           "point (the 'teleport' flicker from bad masks / re-ID), then bridge "
+                           "them by interpolating the seed and dropping their 2D so no stage's "
+                           "reprojection re-teleports the body. Default off; bit-identical when off.")
+    args.add_argument('--tf32', action='store_true',
+                      help="Faster optimization on modern NVIDIA GPUs; however it might give worse results. "
+                           "Keep it off for final, best-quality fits.")
+    return args.parse_args()
+
+
+if __name__ == "__main__":
+    # Parsed before the pipeline imports, so --help needs only the standard library.
+    args = parser()
+
 import numpy as np
 import torch
 import cv2
 from utils_smplx import get_smplx_models, get_smplx_forward
-
 from scene_debug.renderer import Renderer
 from utils.fitting import fit_smplx
 from utils.utils_camera import w2c
 from utils.paths_config import PathsConfig
-
-import argparse
 from typing import List, Optional
 import yaml
 from utils.mesh_post_proc import GeometryModifierCutHands
@@ -848,108 +952,7 @@ def main(optim_cfg_fn, cam_names, metadata_data_pth:str, imgs_pth:str, paths: Pa
         )
 
 
-def parser():
-    args = argparse.ArgumentParser(
-        description="Predict 3D pose from 2D keypoints. Accepts either "
-                    "--ma_cap_dir (chained mode) or --calibration combined "
-                    "with --videos_dir / --images_root_dir (standalone mode).",
-    )
-    args.add_argument("--seq_name", type=str)
-    args.add_argument("--ma_2d_dir", type=str, help="Path to the 2D predictions.")
-    args.add_argument("--ma_cap_dir", type=str, default=None,
-                      help="Path to the ma_cap NPZ output (chained mode). "
-                           "Omit and use --calibration for standalone mode.")
-    args.add_argument("--videos_dir", type=str, default=None,
-                      help="Standalone mode: directory of <cam_name>.mp4 files. "
-                           "Requires --calibration.")
-    args.add_argument("--images_root_dir", type=str, default=None,
-                      help="Standalone mode: directory of <cam_name>/*.jpg "
-                           "subdirectories. Requires --calibration.")
-    args.add_argument("--calibration", type=str, default=None,
-                      help="Calibration file (yaml/xcp/json). Required when "
-                           "--ma_cap_dir is not set.")
-    args.add_argument('--config_file', type=str, default="config_files/config.yaml", help="Path to the config file")
-    args.add_argument('--cam_names', type=str, nargs='+', default=[], help="List of camera names (e.g., IOI_01 IOI_02 IOI_03)")
-    args.add_argument('--cam_name_prefix', type=str, default="IOI_", help="Camera name prefix when --cam_names is empty")
-    args.add_argument('--up-axis', '--up_axis', dest='up_axis', type=str, default="z",
-                      choices=["x", "y", "z", "-x", "-y", "-z"],
-                      help="Signed world up axis for the triangulated-points .rrd (default: z).")
-    args.add_argument('--out_path', type=str, required=True, help="Files to process")
-    args.add_argument('--skip_scene_videos', action='store_true',
-                      help="Deprecated: scene videos are rendered in mv-rerun/run_ma_vis.py.")
-    args.add_argument('--start_frame', type=int, default=0,
-                      help="First frame index to use (all earlier frames are excluded from the data).")
-    args.add_argument('--end_frame', type=int, default=None,
-                      help="End frame index exclusive (all later frames are excluded from the data). Omit to use all remaining frames.")
-    args.add_argument('--ignore_start_frames', type=int, default=0,
-                      help="Number of initial frames to exclude from optimization losses (but keep in the output). "
-                           "Unlike --start_frame which removes frames entirely, --ignore_start_frames keeps the frames "
-                           "but does not optimize for them; after fitting, they are filled by copying from the first "
-                           "optimized frame. Applied after --start_frame/--end_frame slicing.")
-    args.add_argument('--skip_detection_analysis', action='store_true',
-                      help="Skip post-run 2D detection analysis plots/CSVs.")
-    args.add_argument('--use-gt', dest='use_gt', action='store_true',
-                      help="Evaluate against ground truth: also compute MPJPE/PVE vs the "
-                           "SMPL-X poses in <ma_cap_dir>/<seq>/gt/global.npz (e.g. the "
-                           "mamma_eval_dance sequences). Off by default — normal captures have "
-                           "no GT, so the fit's prediction is the only output.")
-    args.add_argument('--detection_analysis_top_k', type=int, default=30,
-                      help="Top-K least confident frames to report in detection analysis.")
-    # ── Per-installation paths (previously read from MAMMA_* env vars at
-    # module-import time). Required at the CLI; the pipeline runner
-    # constructs them from the .env file via inference.env.
-    args.add_argument('--smplx-models', dest='smplx_models', required=True,
-                      help="Directory containing SMPL-X lockhead models. "
-                           "Previously MAMMA_SMPLX_LOCKHEAD_MODELS.")
-    args.add_argument('--downsampled-verts', dest='downsampled_verts', required=True,
-                      help="Path to verts_512.pkl. "
-                           "Previously MAMMA_DOWNSAMPLED_VERTS_PKL.")
-    args.add_argument('--bun-models', dest='bun_models', default=None,
-                      help="Directory containing BUN SMPL-X models. "
-                           "Required only when the algorithm config_file "
-                           "has use_bun_model: True. Previously MAMMA_BUN_MODELS.")
-    args.add_argument('--part-mesh', dest='part_mesh', default=None,
-                      help="Directory containing per-part SMPL-X mesh files. "
-                           "Required only when SDF-based loss is enabled. "
-                           "Previously MAMMA_PART_MESH_PATH.")
-    args.add_argument('--occlusion-aware-weights', '--stricter-weights',
-                      dest='occlusion_aware_weights', action='store_true',
-                      help="Opt-in occlusion-aware gating of 2D landmarks in the "
-                           "reprojection loss. Replaces the visibility clamp (vis_clip_value) "
-                           "with a gate that "
-                           "drives the weight of consistently low-visibility (occluded) landmarks "
-                           "toward zero, so the views that actually see a body part dominate. "
-                           "Enables a hybrid soft-gate (tau=0.30) with keep_top_m=1 safety in "
-                           "every optimization stage unless the config sets occlusion_gating "
-                           "explicitly. Default off (behaviour unchanged).")
-    args.add_argument('--use-vposer', '--use_vposer', dest='use_vposer', action='store_true',
-                      help="Opt-in VPoser pose prior. Adds a gentle vposer_recon_loss "
-                           "(weight 0.25) to every optimization stage unless the config already "
-                           "sets it, so the VPoser manifold prior can be enabled on any recipe "
-                           "without editing YAML. Pulls the body pose toward VPoser's learned "
-                           "pose manifold (helps where 2D evidence is weak/occluded; can bias "
-                           "toward typical poses). Requires the VPoser weights "
-                           "(MAMMA_VPOSER_DIR, default data/body_models/vposer/V02_05). Default off.")
-    args.add_argument('--tri-irls', '--tri_irls', dest='tri_irls', action='store_true',
-                      help="Opt-in robust (IRLS) triangulation of the 3D seed: after the plain "
-                           "solve, re-solve with Cauchy weights on each observation's reprojection "
-                           "residual against the cross-view consensus, so a camera that barely "
-                           "sees a person self-suppresses (~hundreds-of-px residuals -> ~0 weight). ")
-    args.add_argument('--tri-outlier-gate', '--tri_outlier_gate', dest='tri_outlier_gate',
-                      action='store_true',
-                      help="Opt-in temporal outlier gate on the triangulated 3D seed: detect "
-                           "isolated frames where a majority of cameras agree on a wrong 3D "
-                           "point (the 'teleport' flicker from bad masks / re-ID), then bridge "
-                           "them by interpolating the seed and dropping their 2D so no stage's "
-                           "reprojection re-teleports the body. Default off; bit-identical when off.")
-    args.add_argument('--tf32', action='store_true',
-                      help="Faster optimization on modern NVIDIA GPUs; however it might give worse results. "
-                           "Keep it off for final, best-quality fits.")
-    return args.parse_args()
-
-
 if __name__ == "__main__":
-    args = parser()
     if getattr(args, "tf32", False):
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
