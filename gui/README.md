@@ -4,45 +4,45 @@
   <img src="frontend/src/assets/dde8493fc3c936ece0e21797e939c09c940edb80.png" alt="MAMMA logo" width="600" />
 </p>
 
-A browser UI for running and monitoring the MAMMA multi-view body-fitting
-pipeline **locally**, on a single machine. Pipeline execution is the same
-`inference` runner the CLI uses (`python -m inference run …`); this
-directory is just orchestration + UI + bookkeeping on top of it.
+A browser UI for the MAMMA multi-view body-fitting pipeline: define
+captures, submit runs, follow them step by step, browse the results and
+export them. A run executes on this machine or, over SSH, on an HTCondor
+cluster. Execution is the same `inference` runner the CLI uses
+(`python -m inference run …`); this directory is orchestration, UI and
+bookkeeping on top of it.
 
 | | |
 |---|---|
-| **Backend** | Flask, serves a small JSON API and (in prod mode) the built React bundle. |
+| **Backend** | Flask, serves a JSON API and (in prod mode) the built React bundle. |
 | **Frontend** | React 18 + TypeScript + Tailwind v4, bundled with Vite. |
-| **Job submission** | Spawns `python -m runner_main` (a thin shim over `inference.runner.run_dag`) per task. |
+| **Job submission** | One `runner_main.py` process per task, a thin shim over `inference.runner.run_dag`. For a cluster run it submits the remote DAG and tracks it. |
 | **DB** | SQLite, single file under `gui/var/` (gitignored). |
-| **Pipeline engines** | `conda` (default), `apptainer`, or `docker`, picked per-step from the task file. |
+| **Pipeline engines** | `conda` (default), `apptainer`, or `docker`, per step; or a cluster profile for the whole run. |
 | **Auth** | None, single-user local tool. Bound to `127.0.0.1` by default. |
 
 ## Install
 
-Everything lives in a single `mamma` conda env maintained by the parent
-repo. Flask, python-dotenv, pyyaml, waitress, and Node 20
-are all pulled in by
-`mamma_release/requirements/{mamma_conda.yaml,requirements.txt}`, no
-separate "webtool" env. Follow the parent
-[`INSTALL.md`](../docs/INSTALL.md) for the full pipeline install, then:
+**With the pipeline** (runs execute on this machine). The `mamma` conda env
+of the parent repo already holds what the GUI needs (Flask, waitress,
+Node 20). Follow [`INSTALL.md`](../docs/INSTALL.md), then:
 
 ```bash
 conda activate mamma
 (cd gui/frontend && npm install)    # one-time
 ```
 
-GUI only, without the pipeline (for example on a laptop that submits to a cluster): a plain venv from
-[`requirements/requirements-gui.txt`](../requirements/requirements-gui.txt); its header lists what works.
+**GUI only** (for example a laptop that submits to a cluster). A plain venv
+from [`requirements/requirements-gui.txt`](../requirements/requirements-gui.txt)
+plus Node 20; the header of that file lists what works. This environment
+drives runs but cannot execute pipeline steps itself. See
+[`docs/CLUSTER.md`](../docs/CLUSTER.md).
 
 ## Run
 
-```bash
-conda activate mamma
-```
+Activate the environment first (`conda activate mamma`, or the GUI-only venv).
 
-**Dev mode**, hot module replacement, two-port topology, Werkzeug
-backend (debugger + auto-reloader on):
+**Dev mode**, hot module replacement, two ports, Werkzeug backend
+(debugger and auto-reloader on):
 
 ```bash
 gui/scripts/dev.sh
@@ -52,8 +52,8 @@ gui/scripts/dev.sh
 - Vite on http://localhost:3000 (proxies `/api/*` to :8000)
 - Open <http://localhost:3000>.
 
-**Prod mode**, single port, single waitress worker, static React
-bundle, no Vite, no debugger, multi-threaded:
+**Prod mode**, single port, waitress, static React bundle, no Vite, no
+debugger:
 
 ```bash
 gui/scripts/prod.sh                  # build once, then serve
@@ -61,106 +61,100 @@ gui/scripts/prod.sh --skip-build     # reuse gui/frontend/build/ if present
 ```
 
 - Flask + bundle on http://localhost:8000
-- Re-run with a fresh build whenever you change the frontend.
+- Run it without `--skip-build` after any frontend change.
 
-Both scripts share env defaults (`MAMMA_DATA_DIR=gui/var/`,
-`MAMMA_INTERFACE_DIR=gui/var/interface/`,
-`MAMMA_DEFAULT_TASK_JSON=configs/examples/quick_tasks/140725_Breakdance.yaml`) and seed
-the preset picker from `configs/examples/` on first launch.
-
-`Ctrl-C` cleanly stops the servers (and any child processes).
+Both scripts keep the GUI state (database, captures, run configs, your
+presets) in `gui/var/`. `Ctrl-C` stops the servers and their child
+processes.
 
 ## UI tour
 
-Five top-level tabs:
+Six top-level tabs:
 
 | Tab | Purpose |
 |---|---|
-| **Home** | Landing page, pipeline overview and shortcuts. |
-| **Captures** | Manage `capture.json` files. Add from an images-root + calibration; edit fields inline; delete with a confirmation that warns when historical tasks reference the capture. |
-| **Tasks** | Submit new pipeline runs and monitor live progress. The cross-capture **(task × sequence) matrix** is the main view, with status-pill, capture, and free-text filters and a "Latest run only" collapse. Click a cell → side panel with status, log/out/err viewers, **View task config**, **Browse outputs**, and **Stop** for running steps. |
-| **Results** | Browse the filesystem outputs of past runs. Pick a capture → (task / sequence / process) tuple → walk the produced files. |
-| **Database** | Reconcile the SQLite DB with what's on disk. Imports CLI-only runs (those started with `python -m inference run`) into the DB so they show up alongside GUI-submitted ones, and cleans up DB rows whose output dirs are gone. |
+| **Home** | Landing page. The **Quickstart** demo wizard, sign-in for the gated downloads, the state of the pipeline assets (body models, weights) with their downloads, and the MAMMA dataset downloader. |
+| **Captures** | The capture list; shipped examples carry an **example** badge. **New capture** creates one from a footage root and a calibration file. **Edit** opens a capture: sources, calibration with a camera-rig preview and the up-axis, cameras, sequences, FPS, delete. |
+| **Tasks** | Submit runs and follow them. One row per (task, sequence), one status cell per step, with status filters, a "Latest runs" collapse, a Status/Timing switch and a search box. Click a cell for the side panel: status, the step's `.out` and `.err` logs, **View run config**, **Browse outputs**. Row actions stop, restart, re-sync (cluster runs) and delete. **Import previous runs** registers runs made outside the GUI, for example with the CLI. |
+| **Results** | Browse the outputs of past runs. Pick a capture, then a task and a sequence: the output files of every step are listed and open in place (logs, NPZ, videos, `.rrd` scenes in the Rerun viewer), next to the preview video, a 3D viewer of the fitted bodies and an export panel. |
+| **Exporter** | Export the fitted SMPL-X animation to npz, FBX, Alembic, BVH or USD, with a 3D preview. See [`docs/EXPORT.md`](../docs/EXPORT.md). |
+| **Docs** | A condensed in-app copy of the main README and `docs/`. |
 
-## Quickstart smoke
+## Quickstart
 
-Goal: from a fresh checkout to
-`ma_cap[140725_Breakdance_Improv_1_03684_03686_1]` flipping to
-**Done** in the Tasks matrix, using the bundled Breakdance quick example.
+Goal: the bundled example clip (`mamma_example`, 4 cameras) through all
+five steps, about 5 to 10 minutes on a GPU.
 
-### Prerequisites already done
+Before you start:
 
-- `mamma_release` cloned; you're inside it.
-- `mamma` env installed with `conda env create -f requirements/mamma_conda.yaml`
-  → `conda activate mamma` → `pip install -r requirements/requirements.txt -c requirements/constraints.txt` →
-  the `--no-build-isolation` line from
-  [`INSTALL.md`](../docs/INSTALL.md).
-- `gui/frontend/` `npm install`-ed once.
-- `python -m inference doctor` reports **PASS** (body models, weights,
-  and the downsampled-verts pickle are in `data/`).
+- The pipeline is installed and `python -m inference doctor` reports
+  **PASS** (body models, weights and the downsampled-verts pickle are in
+  `data/`).
+- The example clip is on disk. Home shows **Example ready**; if it does
+  not, download it there (about 56 MB, no account) or run
+  `bash data/download_example.sh`.
 
-### Steps
+Steps:
+
+1. `gui/scripts/dev.sh`, then open <http://localhost:3000>.
+2. **Home** → Quickstart → **Run demo**. The wizard has three steps:
+   - *Pick a capture*: `mamma_example` is preselected.
+   - *Pick a pipeline configuration*: `quick` is preselected (frames
+     60 to 120, SAM 2).
+   - *Review and submit the task*: click **Submit**.
+3. The GUI switches to **Tasks**. The cells of the new row go
+   `Waiting → Running → Done` one step after the other (the page
+   refreshes every 2 s).
+4. Click a cell for its logs. Open **Results** → `mamma_example` for the
+   outputs.
+
+The outputs land in
+
+```
+output/<step>/<output_id>/mamma_example/pushing_and_lifting_from_ground/
+```
+
+where `<output_id>` is the task number unless you set one. The same run
+from the CLI:
 
 ```bash
-conda activate mamma
-gui/scripts/dev.sh
+python -m inference run --cfg configs/examples/presets/quick.yaml \
+    --capture configs/examples/captures/mamma_example.json --out-tag demo -v
 ```
 
-Open <http://localhost:3000>, then:
+## Running your own footage
 
-1. **Captures** tab → pick the bundled
-   `140725_Breakdance` (visible under the **example** badge), or
-   "Generate new" to add your own.
-2. **Tasks** tab → "+ New task" →
-   - **Preset:** `quick_tasks/140725_Breakdance` (seeded by `dev.sh`).
-   - **Seq Names:** `140725_Breakdance_Improv_1_03684_03686_1`.
-   - **Output dir:** leave blank → defaults to the parent's top-level
-     `output/` directory (shared with CLI runs).
-   - **Output ID:** anything unique.
-3. Click **Start task**. The matrix flips each `(step, sequence)`
-   cell `Waiting → Running → Done` in real time (polls every 2 s).
-4. Click a cell for the side panel: log / out / err viewers,
-   **View task config**, **Browse outputs**, **Stop**.
+**Tasks** → **New task** has three steps:
 
-Final artifacts land in:
+1. **Capture.** *Define new capture* (footage root, calibration file,
+   camera FPS, a name) or *Pick existing*. See
+   [`docs/YOUR-DATA.md`](../docs/YOUR-DATA.md) for the footage layout and
+   the calibration formats.
+2. **Pipeline Configuration Preset.** Pick a preset and edit it if needed:
+   the engine and the frame range for the whole run, then per step the
+   common settings, the **Advanced flags** (with **View available flags**,
+   the step script's own `--help`) and the engine.
+3. **Run details.** Sequences, cameras, output dir, output ID and which
+   steps to run. **View commands** shows the exact commands without
+   running them; **Run** submits.
 
-```
-mamma_release/output/<step>/<output_id>/140725_Breakdance/140725_Breakdance_Improv_1_03684_03686_1/
-```
+### Presets
 
-Pipeline run identical to what the CLI would produce:
-`python -m inference run --task configs/examples/quick_tasks/140725_Breakdance.yaml`.
+A preset is a reusable pipeline configuration. The shipped ones, `full`
+(all frames) and `quick` (a 2 s slice), are read from
+[`configs/examples/presets/`](../configs/examples/presets) and are
+read-only. **Save as preset…** in the form stores your edited copy under
+`gui/var/interface/samples/presets/user/`; it then appears in the same
+picker.
 
-## Adding & editing presets
+### Cluster runs
 
-Curated presets live in `$MAMMA_INTERFACE_DIR/samples/tasks/*.{json,yaml}`.
-`dev.sh` and `prod.sh` seed this directory from the parent's
-`configs/examples/` on first launch. Each preset can carry optional
-`global.display_name` and `global.description` that the UI renders.
-
-User-saved presets land in `$MAMMA_INTERFACE_DIR/samples/tasks/user/`
-and appear in the same dropdown badged **User**. Curated presets are
-read-only from the API.
-
-## Verifying without the UI
-
-The same task file the GUI submits is a regular `inference` task
-file. If you suspect the webtool layer:
-
-```bash
-# Full DAG, headless
-python -m inference run --task configs/examples/quick_tasks/140725_Breakdance.yaml --out-tag standalone -v
-
-# Single step
-python -m inference run-step --task configs/examples/quick_tasks/140725_Breakdance.yaml --step ma_2d -v
-
-# Pre-flight env check
-python -m inference doctor
-```
-
-If the CLI run succeeds and the GUI doesn't, the issue is in
-`gui/backend/app.py` or `gui/backend/runner_main.py`, not in the
-pipeline.
+In step 2, set the engine to **cluster (HTCondor, over SSH)** and pick or
+add a cluster profile. The run is then submitted as HTCondor jobs, the
+steps use the environment of the profile, and the outputs are written to
+the profile's workspace on the cluster. The footage and the calibration
+must be on a path the cluster can read. Setup and details:
+[`docs/CLUSTER.md`](../docs/CLUSTER.md).
 
 ## Pipeline
 
@@ -171,169 +165,100 @@ ma_cap → ma_masks → ma_2d → ma_3d → ma_vis
 ```
 
 Each step is built by `inference/steps/<step>.py` (in the parent repo).
-Run order respects each step's `dependencies` list in the task file.
-See [`docs/steps.md`](../docs/steps.md) for the full DAG + per-step
-upstream repos.
+Run order follows each step's `dependencies` list in the run config. See
+[`docs/steps.md`](../docs/steps.md) for the DAG and the per-step
+directories.
 
-### Task config schema
+### Run config
 
-Task files are YAML or JSON. Canonical example:
-[`configs/examples/quick_tasks/140725_Breakdance.yaml`](../configs/examples/quick_tasks/140725_Breakdance.yaml).
-Schema reference: [`docs/CONFIGS.md`](../docs/CONFIGS.md).
+A run config is YAML or JSON. Canonical example:
+[`configs/examples/presets/quick.yaml`](../configs/examples/presets/quick.yaml).
+Schema reference: [`docs/CONFIGS.md`](../docs/CONFIGS.md). The GUI writes
+the config of every task it submits to
+`gui/var/interface/run_configs/run_<task_id>.json` (**View run config** in
+the side panel shows it), and the CLI accepts the same file with `--task`.
 
-Per-step engine selection (lifted from the GUI's UX into the
-schema):
+### Engines
 
-```yaml
-ma_cap:
-  engine: conda                       # "conda" (default) | "apptainer" | "docker"
-  conda_env: mamma                    # default conda env if engine=conda
-  docker_image: mamma/cap:latest      # only if engine=docker
-  sif_path: /path/to/ma_cap.sif       # only if engine=apptainer
-  ...
-```
-
-The same task file is consumed by `python -m inference run` and by
-the GUI's runner shim.
-
-## Engines
-
-Each pipeline step declares its own engine in the task file:
+Each step declares its engine in the run config:
 
 | `engine` | What runs | When to pick it |
 |---|---|---|
-| `conda` | `conda run -n <env> python <script> ...` on the host | Default. Standalone users without apptainer / docker. |
-| `apptainer` | `apptainer run --nv --bind <list> <sif> <script> ...` | Inside MPI-IS / clusters with `.sif` files. |
-| `docker` | `docker run --rm --gpus all -v <list> <image> python <script> ...` | If you've built docker images for the steps. |
+| `conda` | `conda run -n <env> python <script> ...` on the host | Default. No container needed. |
+| `apptainer` | `apptainer run --nv --bind <list> <sif> <script> ...` | Machines and clusters with Apptainer. Needs `sif_path`. |
+| `docker` | `docker run --rm --gpus all -v <list> <image> python <script> ...` | Machines with Docker. Needs `docker_image`. |
 
-Mix freely per-step.
+One image serves all steps: `mamma:v1.1.0` for Docker, `mamma.sif` for
+Apptainer; see [`docker/README.md`](../docker/README.md). Engines can be
+mixed per step.
+
+## Verifying without the UI
+
+A GUI task is a regular `inference` run. If you suspect the GUI layer, run
+the same thing headless:
+
+```bash
+# Pre-flight check of the environment and the model files
+python -m inference doctor
+
+# The demo run, full DAG
+python -m inference run --cfg configs/examples/presets/quick.yaml \
+    --capture configs/examples/captures/mamma_example.json --out-tag standalone -v
+
+# A task exactly as the GUI submitted it
+python -m inference run --task gui/var/interface/run_configs/run_<task_id>.json --out-tag standalone -v
+```
+
+If the CLI run succeeds and the GUI run does not, the issue is in
+`gui/backend/app.py` or `gui/backend/runner_main.py`, not in the pipeline.
 
 ## HTTP API
 
-The Flask backend exposes a small JSON API consumed by the frontend.
-Routes return JSON; the API lives at `/api/*`. In prod mode the React
-bundle is served at `/` from the same origin.
+The backend exposes a JSON API under `/api/*`, consumed by the frontend. In
+prod mode the React bundle is served at `/` from the same origin. The
+routes are defined in `gui/backend/app.py` and in the modules listed below.
 
-### Captures
-
-| Route | Purpose |
-|---|---|
-| `GET /api/captures` | List every capture in the DB (with task counts and rolled-up status). |
-| `GET /api/captures/<name>` | Per-capture detail, sequences + tasks + each task's processes. |
-| `GET /api/captures/list-jsons` | List raw `*.json` files in `$MAMMA_INTERFACE_DIR/capture_jsons/`. |
-| `POST /api/captures/parse-sequences` `{captureJsonPath}` | Read a capture.json and return its sequences/cams. |
-| `POST /api/captures/generate-json` `{ioiRoot, calib, outputName}` | Create a new capture.json from an images-root + calibration; seeds a `captures` DB row. |
-| `GET /api/captures/json?path=…` | Read raw capture.json content for the manage page. |
-| `PUT /api/captures/json` `{path, content}` | Overwrite a capture.json with edits. |
-| `DELETE /api/captures/json?path=…` | Remove a capture.json file. The DB row is preserved if tasks reference it. |
-
-### Tasks
-
-| Route | Purpose |
-|---|---|
-| `GET /api/tasks/history` | All tasks across captures, with per-(seq, step) processes. Feeds the Tasks matrix. |
-| `POST /api/tasks` `{captureJsonPath, taskJsonPath, seqNames, cameras, outputDir, outputId, processes, taskOverrides?}` | Submit a new task. `taskOverrides` deep-merges into the preset. |
-| `GET /api/tasks/<id>/config-path` | Resolve the path of a task's saved `task_config_<id>.json`. |
-| `POST /api/tasks/<id>/stop` | Stop a task: signal its runner (a cluster run also cancels its DAG) and mark unfinished steps Cancelled. |
-
-### Processes
-
-| Route | Purpose |
-|---|---|
-| `GET /api/processes/active` | Currently-running processes for the live polling loop. |
-| `POST /api/processes/<id>/stop` | Refused with 409: a task's steps share one runner process, so stop the whole task instead. |
-
-### Task presets
-
-| Route | Purpose |
-|---|---|
-| `GET /api/task-presets` | List curated *and* user-saved presets. |
-| `GET /api/task-presets/<path:name>/digest` | Structured per-step summary. `<path:name>` accepts `user/<name>` for user-saved presets. |
-| `POST /api/task-presets` `{sourceName, newName, overrides, displayName?, description?}` | Save a new user preset under `samples/tasks/user/<newName>.json`. |
-| `DELETE /api/task-presets/<path:name>` | Delete a user preset. Curated presets are read-only (HTTP 403). |
-
-### Files
-
-| Route | Purpose |
-|---|---|
-| `GET /api/files/list?path=…` | Directory listing for the Outputs explorer. |
-| `GET /api/files/content?path=…` | Read a file as UTF-8 text (log + task-config viewers). |
-| `GET /api/files/stream?path=…` | HTTP-streamed video for in-modal `.mp4` preview. |
-| `GET /api/files/image?path=…` | Image preview. |
-| `GET /api/files/download?path=…` | Force-download a file. |
-
-### Rerun viewer
-
-| Route | Purpose |
-|---|---|
-| `GET /api/rrd/file.rrd?path=…` | Stream a `.rrd` file inline (with HTTP Range) so the embedded `@rerun-io/web-viewer` can fetch it. |
-| `POST /api/rrd/open` `{path}` | Launch the **native Rerun desktop viewer** via subprocess. Resolution order: `$MAMMA_RERUN_BIN` → `rerun` on `$PATH` → first `rerun` under `~/{miniforge3,mambaforge,miniconda3,anaconda3}/envs/*/bin/`. Install with `pip install rerun-sdk` in any env on the host. |
-
-### Sync (Database tab)
-
-| Route | Purpose |
-|---|---|
-| `GET /api/sync/audit` | Compare on-disk output dirs under `MAMMA_OUTPUT_DIR` with `tasks.output_id`. Reports filesystem-only / DB-only entries. |
-| `POST /api/sync/discover-runs` `{taskJsonPath}` | Walk a task file's `global.out_dir` to find runs that landed outside the default `MAMMA_OUTPUT_DIR`. |
-| `POST /api/sync/import-task` `{taskJsonPath, outputId?, statusPolicy?}` | Register a CLI-run task into the DB. |
-| `DELETE /api/sync/task/<id>` | Remove a tasks row + cascade its processes. |
+| Prefix | Purpose | Module |
+|---|---|---|
+| `/api/captures`, `/api/calib` | Captures: list, create, read, edit, delete, thumbnails; calibration checks and the rig preview. | `app.py` |
+| `/api/tasks`, `/api/processes` | Submit, history, stop, restart, delete, re-sync, command preview. | `app.py` |
+| `/api/task-presets`, `/api/steps`, `/api/settings` | Presets; per-step settings and flags; how many tasks run at once. | `app.py` |
+| `/api/files`, `/api/rrd`, `/api/visualizations` | File listing and previews for the Results tab, the Rerun viewer. | `app.py` |
+| `/api/sync` | Import of runs made outside the GUI. | `app.py` |
+| `/api/clusters`, `/api/schedulers` | Cluster profiles: list, save, test, connection state. | `cluster_api.py` |
+| `/api/data`, `/api/example`, `/api/datasets` | State and download of the pipeline assets, the example clip and the MAMMA datasets. | `data_readiness.py`, `app.py`, `dataset_downloader.py` |
+| `/api/exporter` | The Exporter tab. | `exporter.py` |
 
 ## Layout
 
 ```
 gui/
-├── backend/
-│   ├── app.py                  # Flask routes + static-serve fallback for prod
-│   ├── db.py                   # SQLite layer
-│   ├── sync.py                 # DB ↔ filesystem reconciliation (Database tab)
-│   ├── sinks.py                # SqliteSink(task_id), StatusSink implementation
-│   ├── runner_main.py          # Spawn target: bootstraps env + calls inference.runner
-│   ├── objects/                # Dataclasses for serialization
-│   └── README.md
-├── frontend/
-│   ├── src/
-│   │   ├── App.tsx                 # 5-tab nav (Home / Captures / Tasks / Results / Database)
-│   │   ├── components/
-│   │   │   ├── Home.tsx
-│   │   │   ├── AllCaptures.tsx     # Captures / Results list views
-│   │   │   ├── CaptureManage.tsx
-│   │   │   ├── CaptureDetail.tsx   # Outputs explorer (with rerun viewer)
-│   │   │   ├── Tasks.tsx
-│   │   │   ├── ProcessTable.tsx    # (task × seq) status matrix
-│   │   │   ├── CellSidePanel.tsx
-│   │   │   ├── NewTaskForm.tsx
-│   │   │   ├── TaskPresetDigest.tsx
-│   │   │   ├── Database.tsx
-│   │   │   └── shared/             # StatusBadge, FileViewerModal, useTaskPolling
-│   │   └── styles/globals.css
-│   ├── package.json
-│   └── vite.config.ts
-├── scripts/
-│   ├── dev.sh                  # Flask :8000 + Vite :3000
-│   └── prod.sh                 # waitress :8000 serving the built bundle
-├── var/                        # gitignored, SQLite, generated task configs, runner logs
-└── README.md                   # this file
+├── backend/      # Flask app (app.py), the modules above, SQLite layer (db.py),
+│                 # runner_main.py (one process per task), tests/
+├── frontend/     # React app: src/App.tsx (tabs), src/components/
+├── scripts/      # dev.sh (Flask :8000 + Vite :3000), prod.sh (waitress :8000)
+├── var/          # gitignored state: database, captures, run configs, your presets, caches
+└── README.md     # this file
 ```
 
 ## Environment variables
 
 | Var | Default | Purpose |
 |---|---|---|
-| `MAMMA_DATA_DIR` | `gui/var/` | Root of GUI runtime state. Gitignored. |
+| `MAMMA_DATA_DIR` | `gui/var/` | Root of the GUI state. Gitignored. |
 | `MAMMA_DB_PATH` | `$MAMMA_DATA_DIR/mamma.sqlite` | Override the SQLite file path directly. |
-| `MAMMA_INTERFACE_DIR` | `$MAMMA_DATA_DIR/interface` | Where the webtool reads task templates / capture jsons. The UI's file pickers operate relative to this. |
-| `MAMMA_OUTPUT_DIR` | `<repo>/output` (top-level) | Default for the form's "Output dir" field. Form input wins when an absolute path is typed. Shared with CLI runs. |
-| `MAMMA_DEFAULT_TASK_JSON` | `<repo>/configs/examples/quick_tasks/140725_Breakdance.yaml` | Task template the New-task form falls back to. |
-| `MAMMA_LOCAL_USER` | `getpass.getuser()` | The string written to `tasks.username`. |
+| `MAMMA_INTERFACE_DIR` | `$MAMMA_DATA_DIR/interface` | Where the GUI keeps capture JSONs, run configs and your presets. |
+| `MAMMA_OUTPUT_DIR` | `<repo>/output` | Default for the form's "Output dir" field. An absolute path typed in the form wins. Shared with CLI runs. |
+| `MAMMA_LOCAL_USER` | `getpass.getuser()` | The user name stored with each task and used in the log paths. |
 | `MAMMA_BIND_HOST` | `127.0.0.1` | Flask bind host. **Do not bind 0.0.0.0** unless the network is trusted: the file APIs accept arbitrary absolute paths. |
-| `MAMMA_BIND_PORT` | `8000` | Flask bind port. |
+| `MAMMA_BIND_PORT` | `8000` | Backend port. For `prod.sh`; in dev mode the Vite proxy expects the backend on 8000. |
 | `MAMMA_ALLOWED_ORIGINS` | _empty_ | Comma-separated extra browser origins allowed to call the API, e.g. `http://gpu-box.lan:3000` for a Vite dev server reached by LAN hostname, or the public origin of a reverse proxy that rewrites `Host`. Same-origin requests and loopback dev servers (`localhost`, `127.0.0.1`) are always allowed; other origins get HTTP 403. |
 | `MAMMA_DEBUG` | `1` (`dev.sh`), `0` (`prod.sh`) | Flask debug mode (auto-reload + verbose error pages). Only honored by `python app.py` / `dev.sh`; `prod.sh` runs waitress and ignores this. |
-| `MAMMA_RERUN_BIN` | _auto-discovered_ | Absolute path to the `rerun` CLI. When unset, the backend looks on `$PATH` then `~/{miniforge3,mambaforge,miniconda3,anaconda3}/envs/*/bin/rerun`. |
+| `MAMMA_RERUN_BIN` | _auto-discovered_ | Absolute path to the `rerun` CLI for "open in the native viewer". When unset, the backend looks on `$PATH`, then in `~/{miniforge3,mambaforge,miniconda3,anaconda3}/envs/*/bin/`. |
 
 `MAMMA_*` vars used by the pipeline itself (`MAMMA_SMPLX_LOCKHEAD_MODELS`,
 `MAMMA_MA2D_CHECKPOINT`, etc.) are resolved by `inference.env.bootstrap_env()`
-in both the Flask process and the spawned runner subprocesses, see the
+in both the Flask process and the spawned runner processes, see the
 parent [`INSTALL.md`](../docs/INSTALL.md#customising-paths) and the `.env.local`
 override.
 
@@ -341,12 +266,27 @@ override.
 
 ### GUI / runner
 
-- **"port 8000 already in use"**: `MAMMA_BIND_PORT=8001 gui/scripts/dev.sh`, or kill the offender (`lsof -ti :8000 | xargs kill`).
-- **Tasks matrix stays "Waiting"**: the spawned `runner_main` either failed to import or crashed. Tail `gui/var/logs/jobs/<user>/<task_id>/runner.log`.
-- **DONE sentinels never appear**: the per-step subprocess exited non-zero. Tail `gui/var/logs/jobs/<user>/<task_id>/<step>/<seq>.err`.
-- **Form's preset picker is empty**: `$MAMMA_INTERFACE_DIR/samples/tasks/` is empty. `dev.sh` / `prod.sh` seed it from `configs/examples/` on first launch; if you have a custom `MAMMA_INTERFACE_DIR`, drop your `.json` / `.yaml` files there.
-- **"This is a development server" warning at startup**: expected when running `dev.sh` (Werkzeug). Use `prod.sh` if you want the production-grade waitress server without the warning.
-- **404 on `/api/some-typo`**: the prod-mode static-serve fallback returns 404 for unknown `/api/*` paths (instead of the SPA index). Working as intended; check the URL.
+- **"port 8000 already in use"**: free the port
+  (`lsof -ti :8000 | xargs kill`), or serve on another one with
+  `MAMMA_BIND_PORT=8001 gui/scripts/prod.sh`. Dev mode needs the backend
+  on 8000, because the Vite proxy points there.
+- **Where are the logs?** Click a cell in the Tasks matrix: the side panel
+  opens the step's `.out` and `.err`. On disk, the logs of a task are in
+  `<jobs_log_dir>/<user>/<task_id>/`: `runner.log` for the task and
+  `<step>/<sequence>.out|.err` per step. With the shipped presets
+  (`jobs_log_dir: output/logs/jobs`, resolved from `gui/backend/`) that is
+  `gui/backend/output/logs/jobs/<user>/<task_id>/`.
+- **A task stays "Waiting"**: its runner failed to start or crashed. Read
+  `runner.log` (see above).
+- **A step turns "Failed"**: its process exited with an error. Read the
+  step's `.err`.
+- **A step fails with `No module named ...` in the GUI-only environment**:
+  that environment cannot execute pipeline steps. Run with an engine that
+  has the pipeline (the `mamma` conda env, a container) or on a cluster.
+- **"This is a development server" warning at startup**: expected with
+  `dev.sh` (Werkzeug). `prod.sh` uses waitress and has no such warning.
+- **404 on `/api/some-typo`**: in prod mode unknown `/api/*` paths return
+  404 instead of the page. Working as intended; check the URL.
 
 ### Pipeline conda env build
 

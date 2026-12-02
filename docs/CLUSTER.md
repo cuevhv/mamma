@@ -6,6 +6,35 @@ command line, and track it from your machine. This is optional: by default every
 The feature is built for **HTCondor** clusters reached **over SSH**. It works only if you have an
 account on such a cluster; it does not create or rent compute anywhere.
 
+## Quick start: submit from the GUI
+
+Your machine only drives the cluster, so it needs neither the pipeline environment nor a GPU. A
+small Python environment for the GUI is enough, next to `ssh` and `rsync`.
+
+1. **Code and GUI environment** (Python 3.11 or 3.12, about 1.5 GB), plus Node 20 for the web
+   interface:
+
+   ```bash
+   git clone https://github.com/cuevhv/mamma.git && cd mamma
+   python3.11 -m venv .venv-gui && . .venv-gui/bin/activate
+   pip install -r requirements/requirements-gui.txt -c requirements/constraints.txt
+   ```
+
+2. **Start the GUI:** `bash gui/scripts/dev.sh`, then open <http://localhost:3000>.
+3. **Model files:** download them to `data/` as in [INSTALL.md](INSTALL.md) §2 (the *Pipeline
+   assets* panel on the Home page, or the scripts under `data/`). Each submit copies them to the
+   cluster, together with the Hugging Face models the run needs.
+4. **Cluster profile:** New Task, Global section, Engine: *cluster (HTCondor, over SSH)*, add a
+   profile and press *Save & test*. [Requirements](#requirements) lists what the cluster must offer.
+5. **Capture:** create it from footage and calibration paths that exist on the cluster. The GUI
+   reads the footage folder to list the sequences, so the folder must be visible on your machine at
+   the same path, for example with the cluster filesystem mounted.
+6. **Submit:** start the task with the profile as the engine and follow it on the Tasks board.
+
+This environment drives runs but cannot execute pipeline steps: those need the full pipeline
+environment ([INSTALL.md](INSTALL.md)). A step run locally in the GUI environment fails on a missing
+package, for example `No module named 'loguru'`.
+
 ## Requirements
 
 - **HTCondor.** The cluster schedules jobs with HTCondor, and its login node provides
@@ -31,8 +60,8 @@ account on such a cluster; it does not create or rent compute anywhere.
 - **Hugging Face models.** The models ma_masks loads from the Hugging Face cache (CLIP, the D-FINE
   person detector, and SAM 3 for the SAM 3 segmenters) are copied the same way, from your machine's
   cache to `<workspace>/repo/data/hf_cache/`. Only the ones the run uses are copied, and the jobs
-  load them from that folder (Apptainer and conda engines), so the compute nodes need no internet
-  access and nothing is written to your home folder on the cluster. A model that is on neither side is downloaded to your machine
+  load them from that folder, so the compute nodes need no internet access and nothing is written
+  to your home folder on the cluster. A model that is on neither side is downloaded to your machine
   first; SAM 3 needs approved access and `hf auth login` for that. `--no-sync` skips all copies.
 - **Footage on the cluster.** Footage, calibration and the rest of `data/` and `output/` are never
   copied. Point the capture at footage and calibration paths that exist on the cluster.

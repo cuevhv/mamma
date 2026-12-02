@@ -7,7 +7,7 @@
 #
 #     bash gui/scripts/dev.sh        # GUI route, pick mamma_example in the wizard
 #   OR
-#     python -m inference --task configs/examples/presets/quick.yaml \
+#     python -m inference run --cfg configs/examples/presets/quick.yaml \
 #         --capture configs/examples/captures/mamma_example.json
 #
 # Usage:
