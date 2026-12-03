@@ -18,14 +18,20 @@ export function ResultExport({ captureName, initialSeq, onGoToExporter }: {
   const [sels, setSels] = useState<string[]>([]);
   const [previewTarget, setPreviewTarget] = useState<Seq | null>(null);
 
+  // Ask for this capture only (a scan of every result folder is slow on a network
+  // share), and drop the request when the page is left.
   useEffect(() => {
     if (seqs !== null) return;
-    jget<{ sequences: Seq[] }>('/api/exporter/sequences').then(r => {
+    const c = new AbortController();
+    jget<{ sequences: Seq[] }>(
+      `/api/exporter/sequences?capture=${encodeURIComponent(captureName)}`, { signal: c.signal },
+    ).then(r => {
       const mine = r.sequences.filter(s => s.capture === captureName);
       setSeqs(mine);
       const pre = mine.find(s => s.seq === initialSeq) ?? (mine.length === 1 ? mine[0] : undefined);
       if (pre) setSels([key(pre)]);
-    });
+    }).catch(() => { /* left the page, or the server is unreachable */ });
+    return () => c.abort();
   }, [seqs, captureName, initialSeq]);
 
   const targets = (seqs ?? []).filter(s => sels.includes(key(s)));

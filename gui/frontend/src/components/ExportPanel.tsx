@@ -23,7 +23,7 @@ export const ALL_FORMATS = [
   { id: 'usd', label: 'USD', hint: 'USD scene', blender: true },
 ];
 
-export async function jget<T>(url: string): Promise<T> { const r = await fetch(url); return r.json(); }
+export async function jget<T>(url: string, init?: RequestInit): Promise<T> { const r = await fetch(url, init); return r.json(); }
 export async function jpost<T>(url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return r.json();

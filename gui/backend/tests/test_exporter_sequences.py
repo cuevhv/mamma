@@ -70,3 +70,36 @@ def test_stream_route_sends_ndjson(roots):
     assert r.status_code == 200 and r.mimetype == "application/x-ndjson"
     events = [json.loads(line) for line in r.get_data(as_text=True).splitlines()]
     assert _summary(events) == _expected(*roots)
+
+
+# ── one capture only (the Results page) ──────────────────────────────────────
+
+def test_one_capture_equals_the_full_scan_filtered(roots):
+    full = exporter._exportable_sequences()
+    for cap in ("cap1", "cap2", "cap3", "no_such_capture"):
+        assert exporter._exportable_sequences(cap) == [s for s in full if s["capture"] == cap]
+
+
+def test_one_capture_reads_only_its_own_folders(roots):
+    a, b = roots
+    scanned = [ev["scanning"] for ev in exporter._iter_exportable("cap1") if "scanning" in ev]
+    assert scanned == [str(a / "ma_3d/t/cap1"), str(b / "ma_3d/t/cap1")]
+
+
+def test_capture_name_is_taken_literally(roots):
+    a, _ = roots
+    _npz(a, "t", "cap[1]", "s9", 0)
+    assert [s["seq"] for s in exporter._exportable_sequences("cap[1]")] == ["s9"]
+    assert exporter._exportable_sequences("cap*") == []
+
+
+def test_route_filters_by_capture_and_refuses_paths(roots):
+    app = Flask(__name__)
+    exporter.register_routes(app)
+    client = app.test_client()
+    assert len(client.get("/api/exporter/sequences").get_json()["sequences"]) == 3
+    one = client.get("/api/exporter/sequences", query_string={"capture": "cap2"}).get_json()["sequences"]
+    assert [(s["capture"], s["seq"]) for s in one] == [("cap2", "s2")]
+    for bad in ("../t/cap1", "..", "t/cap1", "a\\b"):
+        r = client.get("/api/exporter/sequences", query_string={"capture": bad})
+        assert r.get_json() == {"sequences": []}

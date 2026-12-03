@@ -247,15 +247,19 @@ def _output_roots() -> list[Path]:
     return [p for p in roots if p.is_dir()]
 
 
-def _iter_exportable():
+def _iter_exportable(capture: str | None = None):
     """Scan <root>/ma_3d/<tag>/<capture>/<seq>/ for smplx_params_body_id-*.npz
     across every known output root (see :func:`_output_roots`), one capture
     folder at a time: yields ``{"scanning": <capture dir>}`` before reading a
     folder and ``{"sequences": [...]}`` with what it held. Network-mounted
-    roots take tens of seconds, so callers can show results as they arrive."""
+    roots take tens of seconds, so callers can show results as they arrive.
+
+    With ``capture`` only that capture's folders are read: each tag folder is
+    asked for the one name instead of being listed."""
     seen: set = set()           # keys already yielded (earlier root wins)
+    which = glob.escape(capture) if capture else "*"
     for root in _output_roots():
-        for cap_dir in sorted(glob.glob(os.path.join(glob.escape(str(root / "ma_3d")), "*", "*"))):
+        for cap_dir in sorted(glob.glob(os.path.join(glob.escape(str(root / "ma_3d")), "*", which))):
             yield {"scanning": cap_dir}
             here: dict[tuple, dict] = {}
             for params in sorted(glob.glob(os.path.join(glob.escape(cap_dir), "*", "smplx_params_body_id-*.npz"))):
@@ -281,9 +285,10 @@ def _iter_exportable():
                 yield {"sequences": list(here.values())}
 
 
-def _exportable_sequences() -> list[dict]:
-    """Every exportable sequence in one list (see :func:`_iter_exportable`)."""
-    return [s for ev in _iter_exportable() for s in ev.get("sequences", ())]
+def _exportable_sequences(capture: str | None = None) -> list[dict]:
+    """Every exportable sequence in one list, or one capture's
+    (see :func:`_iter_exportable`)."""
+    return [s for ev in _iter_exportable(capture) for s in ev.get("sequences", ())]
 
 
 def _scan_sequences(root: str):
@@ -427,7 +432,11 @@ def register_routes(app) -> None:
 
     @app.get("/api/exporter/sequences")
     def _exporter_sequences():
-        return jsonify({"sequences": _exportable_sequences()})
+        # ?capture=<name>: that capture only (the Results page), a far smaller scan.
+        capture = request.args.get("capture", "").strip() or None
+        if capture and (capture in (".", "..") or "/" in capture or "\\" in capture):
+            return jsonify({"sequences": []})      # a folder name, never a path
+        return jsonify({"sequences": _exportable_sequences(capture)})
 
     @app.get("/api/exporter/sequences/stream")
     def _exporter_sequences_stream():
