@@ -55,7 +55,28 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _resolve_task_path(args) -> str:
+_ENV_FIELD = {"apptainer": "sif_path", "conda": "conda_env", "docker": "docker_image"}
+
+
+def _apply_profile_env(cfg: dict, prof) -> None:
+    """Make every step run in the profile's execution environment, as the GUI
+    does for a cluster run: a preset written for this machine (``engine:
+    conda``) would otherwise be executed as is on the nodes. A profile
+    without an environment leaves the preset untouched."""
+    eng, loc = prof.execution_env()
+    if eng is None:
+        return
+    field = _ENV_FIELD[eng]
+    cfg.setdefault("global", {}).update({"engine": eng, field: loc})
+    for name, step in cfg.items():
+        if name != "global" and isinstance(step, dict):
+            step["engine"] = eng          # a step's own engine wins over global
+            if field in step:
+                step[field] = loc
+    print(f"  steps run in: {eng} {loc} (from the profile)")
+
+
+def _resolve_task_path(args, prof) -> str:
     if args.task and (args.cfg or args.capture):
         raise SystemExit("error: --task is mutually exclusive with --cfg/--capture")
     if args.task:
@@ -64,6 +85,7 @@ def _resolve_task_path(args) -> str:
         return args.task
     if args.cfg and args.capture:
         cfg = config.materialize_run_config(args.cfg, args.capture)
+        _apply_profile_env(cfg, prof)
         config.validate(cfg)
         return _persist_temp(cfg)
     raise SystemExit("error: provide --task <run-config>, or --cfg <preset> --capture <capture.json>")
@@ -81,7 +103,7 @@ def main(argv=None) -> None:
         sys.exit(2)
 
     try:
-        task_path = _resolve_task_path(args)
+        task_path = _resolve_task_path(args, prof)
     except (FileNotFoundError, ValueError, config.TaskConfigError) as e:
         print(f"error: {e}", file=sys.stderr)
         sys.exit(2)

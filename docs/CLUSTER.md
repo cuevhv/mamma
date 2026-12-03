@@ -149,6 +149,9 @@ python -m inference submit-remote --profile my-cluster \
     --cfg configs/examples/presets/full.yaml --capture my_capture.json --watch
 ```
 
+The steps run in the profile's environment (its image or conda env), whatever engine the preset
+names for this machine.
+
 `--dry-run` builds the DAG on the cluster without submitting it. With ma_masks camera fan-out
 (`ma_masks.fanout_cameras`), each camera runs as its own cluster job and a final job runs the identity repair
 and the collage.
