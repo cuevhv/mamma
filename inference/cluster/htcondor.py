@@ -312,7 +312,7 @@ def emit_dag(
                          "vars": {"seq_arg": seq, "cell_id": "init",
                                   "cell_flags": f"--cam_names {fanout_init} "
                                                 f"--cam_init {fanout_init} "
-                                                f"--identity_repair false --skip_collage"}})
+                                                f"--per_camera_job"}})
             node_to_seq[init_name] = seq
             edges.append((parents, init_name))
             cam_names = []
@@ -324,7 +324,7 @@ def emit_dag(
                              "vars": {"seq_arg": seq, "cell_id": cam,
                                       "cell_flags": f"--cam_names {fanout_init} "
                                                     f"{cam} --cam_init {fanout_init} "
-                                                    f"--identity_repair false --skip_collage"}})
+                                                    f"--per_camera_job"}})
                 node_to_seq[name] = seq
                 edges.append(([init_name], name))
                 cam_names.append(name)

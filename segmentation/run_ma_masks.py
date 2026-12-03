@@ -45,6 +45,21 @@ import sys
 os.environ.setdefault("MPLBACKEND", "Agg")
 
 
+def _apply_per_camera_job(args, assignment_config, log):
+    """Settings of a job that handles one camera of a sequence whose mask step
+    is split into one cluster job per camera. The identity repair and the
+    collage need every camera, so they are left to the last job of the
+    sequence. Returns the config to use."""
+    assignment_config = assignment_config or {}
+    masks = assignment_config.setdefault("masks", {})
+    wanted = masks.get("identity_repair", "auto")
+    masks["identity_repair"] = "false"
+    args.skip_collage = True
+    log.info(f"Per-camera job: the identity repair ({wanted}) and the collage run in "
+             "the last job of this sequence.")
+    return assignment_config
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="MA Masks: SAM-based video segmentation with multi-camera ID matching",
@@ -186,8 +201,13 @@ SAM backends:
                         help='Override masks.identity_repair from the YAML config (identity '
                              'repair across the calibrated rig after tracking, 2 to 6 subjects; '
                              'auto = on with >= masks.identity_repair_min_cameras calibrated '
-                             'cameras). Camera fan-out cells pass "false"; it runs in the '
-                             'finalize cell.')
+                             'cameras). In a run split into one job per camera it runs in '
+                             'the last job of the sequence.')
+    parser.add_argument('--per_camera_job', action='store_true',
+                        help='This job handles one camera of a sequence whose mask step is '
+                             'split into one cluster job per camera: it leaves the identity '
+                             'repair and the collage to the last job of the sequence. Set by '
+                             'the cluster submit, not by hand.')
     # Former name, kept so fan-out DAGs emitted by earlier builds keep their meaning.
     parser.add_argument('--rig_vote', dest='identity_repair', choices=['auto', 'true', 'false'],
                         help=argparse.SUPPRESS)
@@ -322,6 +342,8 @@ SAM backends:
             assignment_config = {}
         assignment_config.setdefault("masks", {})["identity_repair"] = args.identity_repair
         logger.info(f"Identity repair override: {args.identity_repair}")
+    if args.per_camera_job:
+        assignment_config = _apply_per_camera_job(args, assignment_config, logger)
 
     if args.png:
         if assignment_config is None:

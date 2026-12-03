@@ -107,8 +107,9 @@ def test_identity_repair_reaches_local_run_and_fanout_finalize(monkeypatch, tmp_
     flags = ["--sam_version sam2", f"--identity_repair {value}"]  # as the settings widget writes them
     assert _last_value(_ma_masks_argv(monkeypatch, tmp_path, flags), "--identity_repair") == value
     cell = _ma_masks_argv(monkeypatch, tmp_path, flags,
-                          "--cam_names IOI_01 IOI_09 --cam_init IOI_01 --identity_repair false --skip_collage")
-    assert _last_value(cell, "--identity_repair") == "false"
+                          "--cam_names IOI_01 IOI_09 --cam_init IOI_01 --per_camera_job")
+    assert "--per_camera_job" in cell                       # the mask step turns the repair off itself
+    assert _last_value(cell, "--identity_repair") == value  # the user's choice stays as written
     final = _ma_masks_argv(monkeypatch, tmp_path, flags, "--cam_init IOI_01")
     assert _last_value(final, "--identity_repair") == value
 

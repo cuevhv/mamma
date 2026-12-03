@@ -515,10 +515,9 @@ def test_emit_dag_camera_fanout(tmp_path, monkeypatch):
     assert "MAXJOBS ma_masks 10" in dag
     # per-cell flags: init runs its camera only; cam cells run init + cam;
     # none runs the identity repair or the collage (the finalize cell does, once)
-    assert ('cell_flags="--cam_names IOI_01 --cam_init IOI_01 '
-            '--identity_repair false --skip_collage"') in dag
-    assert ('cell_flags="--cam_names IOI_01 IOI_09 --cam_init IOI_01 '
-            '--identity_repair false --skip_collage"') in dag
+    assert 'cell_flags="--cam_names IOI_01 --cam_init IOI_01 --per_camera_job"' in dag
+    assert 'cell_flags="--cam_names IOI_01 IOI_09 --cam_init IOI_01 --per_camera_job"' in dag
+    assert "--identity_repair" not in dag          # the user's choice is never overridden in the job list
     assert 'cell_id="finalize" cell_flags="--cam_init IOI_01"' in dag
     # wiring: ma_cap -> init -> cams -> finalize -> ma_2d
     assert "PARENT ma_cap_0 CHILD ma_masks_init_0" in dag
