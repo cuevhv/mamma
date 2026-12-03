@@ -813,6 +813,21 @@ def _download_one_mpi(sfile: str, dest_path: Path, form_template: bytes,
         return f"fail:{_safe_error(exc)}"
 
 
+def _outside_data_reason(dest: Path) -> str:
+    """Why ``dest`` (a path under data/) is refused: names the symlink on the
+    way that leads out of data/, with what to do about it."""
+    rel = Path(os.path.relpath(dest, _DATA_DIR))
+    here = _DATA_DIR
+    for part in rel.parts:
+        here = here / part
+        if here.is_symlink():
+            return (f"data/{here.relative_to(_DATA_DIR)} is a symlink to {os.path.realpath(here)}, "
+                    "and the downloader only writes inside data/. If the dataset is already "
+                    "there, nothing needs downloading. Otherwise remove the link (the folder "
+                    "it points to stays untouched) and start the download again.")
+    return f"Refusing path outside data/: {rel}"
+
+
 def _run_job(job_id: str, family: _Family, plan: list[tuple[str, str]],
              form_template: bytes) -> None:
     """Iterate the plan, downloading each file. Honour cancellation."""
@@ -836,7 +851,7 @@ def _run_job(job_id: str, family: _Family, plan: list[tuple[str, str]],
         # Defence in depth: refuse paths that escape the data directory.
         if not str(dest).startswith(str(_DATA_DIR.resolve()) + os.sep) and \
            str(dest) != str(_DATA_DIR.resolve()):
-            _update_job(job_id, error=f"Refusing path outside data/: {local_relpath}")
+            _update_job(job_id, error=_outside_data_reason(_DATA_DIR / local_relpath))
             _update_job(job_id, state="error")
             return
         label = f"[{i + 1}/{len(queue)}] {sfile}"
@@ -911,7 +926,7 @@ def _download_one_hf(hf_path: str, token: Optional[str],
     # file list is trusted, but a stray ".." must never write outside).
     mamma_root = (_DATA_DIR / "mammasyn").resolve()
     if not str(dest.resolve()).startswith(str(mamma_root) + os.sep):
-        return f"fail:refusing path outside data/mammasyn: {hf_path}"
+        return f"fail:{_outside_data_reason(dest)}"
     # Resume/skip: a real file already in place means a prior run got it.
     if dest.is_file() and dest.stat().st_size > 0:
         return "skip"
