@@ -97,6 +97,18 @@ resources:
     min_cuda_memory: 45000
 ```
 
+GPU steps start the container with `--nv`, and add `--nvccli` when `nvidia-container-cli` is
+installed on the node and a short start-up check with it succeeds there (about half a second per
+job). On nodes where the tool is installed but fails, typically with
+`nvidia-container-cli: ldcache error`, the step runs with `--nv` alone and says so in its log. There
+is nothing to set. To skip the check, force a mode for one step or for all of them:
+
+```yaml
+resources:
+  default:
+    nvccli: false
+```
+
 ## Storage mounted under a different path
 
 Your machine may mount the cluster's storage under another path than the cluster uses: the cluster

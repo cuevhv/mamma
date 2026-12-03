@@ -19,6 +19,7 @@ import os
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import threading
 from pathlib import Path
@@ -169,7 +170,9 @@ def build_command(builder: StepBuilder, seq_name: str) -> Tuple[List[str], Optio
     (no log dirs created, no process spawned).
 
     Shared by the engine runners below and by the GUI's command-preview
-    endpoint, so a previewed command is byte-identical to what actually runs.
+    endpoint, so a previewed command is byte-identical to what actually runs
+    (one exception: a run drops an automatic ``--nvccli`` that fails its
+    check on the machine, see :func:`_usable_gpu_flags`).
     """
     engine = builder.engine
     if engine == "cluster":
@@ -221,9 +224,9 @@ def build_command(builder: StepBuilder, seq_name: str) -> Tuple[List[str], Optio
             # import dies on GLIBC_x not found). --nvccli delegates to
             # nvidia-container-cli (same mechanism docker uses): only real
             # driver libs are injected and the container's own glvnd serves
-            # GL. Auto-enabled when the CLI exists; override with
-            # submit_cfg.nvccli: true|false (HPC hosts without the toolkit
-            # keep the legacy behavior).
+            # GL. Auto-enabled when the CLI exists (a real run first checks
+            # that it works here, see _usable_gpu_flags); override with
+            # submit_cfg.nvccli: true|false.
             nvccli = submit_cfg.get("nvccli")
             if nvccli is None:
                 nvccli = shutil.which("nvidia-container-cli") is not None
@@ -277,11 +280,50 @@ def build_command(builder: StepBuilder, seq_name: str) -> Tuple[List[str], Optio
     return cmd, None
 
 
+def _nvccli_works(sif: str) -> bool:
+    """Start an empty container with ``--nvccli``: True when it comes up."""
+    try:
+        return subprocess.run(
+            ["apptainer", "exec", "--nv", "--nvccli", sif, "true"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env=_child_env(), timeout=300,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _usable_gpu_flags(builder: StepBuilder, cmd: List[str], out_f) -> List[str]:
+    """Drop an automatically chosen ``--nvccli`` that does not work here.
+
+    ``nvidia-container-cli`` can be installed and still fail to start any
+    container (seen on HPC nodes: ``ldcache error``), which would fail every
+    GPU step. A value set by hand (``nvccli: true``) is taken as is.
+    """
+    if cmd[:4] != ["apptainer", "run", "--nv", "--nvccli"]:
+        return cmd
+    from .cluster.resources import resolve_submit_cfg
+    if resolve_submit_cfg(builder.step_name, builder.step_cfg).get("nvccli") is not None:
+        return cmd
+    if _nvccli_works(builder.sif_path):
+        return cmd
+    note = (f"nvidia-container-cli cannot start a container on {socket.gethostname()}: "
+            "running with --nv alone. Set nvccli: true or false (in the cluster "
+            "profile's resources, or the step's submit_cfg) to skip this check.")
+    log.warning(note)
+    if out_f is not None:
+        try:
+            out_f.write(f"[mamma] {note}\n".encode("utf-8", "replace"))
+        except Exception:
+            pass
+    return cmd[:3] + cmd[4:]
+
+
 def _dispatch_run(builder: StepBuilder, seq_name: str, out_path: str, err_path: str) -> int:
     """Build this step's exact command and run it, streaming to the log files."""
     cmd, cwd = build_command(builder, seq_name)
     out_f, err_f = _open_logs(out_path, err_path)
     try:
+        cmd = _usable_gpu_flags(builder, cmd, out_f)
         return _run(cmd, cwd, out_f, err_f)
     finally:
         if out_f:

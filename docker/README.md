@@ -91,7 +91,11 @@ GPU binding mode: when `nvidia-container-cli` exists on the host the runner
 adds `--nvccli` next to `--nv` (docker-style driver-lib injection). The
 legacy `--nv` mode injects the host's whole GL stack, which crashes
 containers older than the host glibc (`cv2` import fails with
-`GLIBC_2.3x not found`). Override per step with `submit_cfg: { nvccli: true|false }`.
+`GLIBC_2.3x not found`). Before each GPU step the runner starts an empty
+container with `--nvccli` once (about half a second); where the tool is
+installed but fails (`nvidia-container-cli: ldcache error` on some HPC
+nodes) the step runs with `--nv` alone and its log says so. Override per
+step with `submit_cfg: { nvccli: true|false }`, which also skips that check.
 
 Apptainer auto-binds `$HOME` and the working directory, so when the repo and
 footage live under your home directory no `bind` entries are needed; anything
