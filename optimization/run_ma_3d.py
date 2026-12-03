@@ -334,7 +334,10 @@ def render_scene_videos(smplx_preds_by_body: dict, cameras_metadata_fns: List[st
 
 def read_gt(metadata_world: dict, smplx_model, batch_size: int, paths: PathsConfig,
             body_id: int = 0, device: str = "cuda",
-            v_template=None, use_bun_model=False, flat_hand=True):
+            v_template=None, use_bun_model=False, flat_hand=True,
+            start_frame: int = 0, end_frame: int = None):
+    """SMPL-X output of the ground truth of one body, for the frames
+    ``start_frame:end_frame`` of the sequence (all of them by default)."""
 
     if metadata_world["pose_world"].shape[-2:] == (3,3):
     # from rotmat to axis angle
@@ -363,6 +366,9 @@ def read_gt(metadata_world: dict, smplx_model, batch_size: int, paths: PathsConf
         smplx_betas = torch.tensor(metadata_world["shape"][:, body_id]).float().to(device)
     else:
         smplx_betas = torch.tensor(metadata_world["shape"][body_id])[None,].repeat((batch_size, 1)).float().to(device)
+
+    frames = slice(start_frame, end_frame)
+    smplx_pose, smplx_trans, smplx_betas = smplx_pose[frames], smplx_trans[frames], smplx_betas[frames]
 
     gender = "neutral"
     smplx_model_name = paths.smplx_lockhead_models
@@ -877,7 +883,7 @@ def main(optim_cfg_fn, cam_names, metadata_data_pth:str, imgs_pth:str, paths: Pa
             smplx_out_gt = read_gt(metadata_world, smplx_model[body_id], batch_size, paths,
                                    body_id, device,
                                    v_template=v_template, use_bun_model=optim_cfg['use_bun_model'],
-                                   flat_hand=flat_hand)
+                                   flat_hand=flat_hand, start_frame=start_frame, end_frame=end_frame)
             smplx_gts.append(smplx_out_gt)
         else:
             smplx_out_gt = smplx_out_pred
