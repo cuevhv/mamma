@@ -734,28 +734,30 @@ export function PresetDigestCard({ digest, overrides, onOverridesChange, onPrese
                       </label>
                     )}
                     {editable && !showAddCluster && !editCluster && (
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
                         {effCluster && (
                           <>
                             <button type="button" onClick={() => openEditCluster(effCluster)}
-                              className="text-primary text-[12px] hover:underline">
+                              className="px-2.5 py-1 text-[12px] rounded-md bg-primary-muted-strong text-primary hover:brightness-110 transition">
                               Edit '{effCluster}'
                             </button>
                             <button type="button"
                               onClick={() => (confirmDelete ? deleteCluster(effCluster) : setConfirmDelete(true))}
-                              className={`text-[12px] hover:underline ${confirmDelete ? 'text-status-failed font-medium' : 'text-foreground-faint'}`}>
+                              className={confirmDelete
+                                ? 'px-2.5 py-1 text-[12px] rounded-md bg-status-failed-bg text-status-failed font-medium hover:brightness-110 transition'
+                                : 'px-2.5 py-1 text-[12px] rounded-md bg-surface-2 border border-border text-foreground-muted hover:text-foreground hover:bg-surface-3 transition'}>
                               {confirmDelete ? `Really delete '${effCluster}'?` : 'Delete'}
                             </button>
                             {confirmDelete && (
                               <button type="button" onClick={() => setConfirmDelete(false)}
-                                className="text-foreground-faint text-[12px] hover:underline">
+                                className="px-2.5 py-1 text-[12px] rounded-md text-foreground-faint hover:text-foreground transition">
                                 keep it
                               </button>
                             )}
                           </>
                         )}
                         <button type="button" onClick={() => setShowAddCluster(true)}
-                          className="text-primary text-[12px] hover:underline">
+                          className="px-2.5 py-1 text-[12px] rounded-md bg-surface-2 border border-border text-foreground-muted hover:text-foreground hover:bg-surface-3 transition">
                           {clusters.length === 0 ? '+ Add a cluster' : '+ Add another cluster'}
                         </button>
                       </div>

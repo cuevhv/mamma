@@ -214,8 +214,8 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
   };
 
   return (
-    <div className="space-y-2 rounded-md border border-border bg-surface-1 p-3">
-      <div className="text-foreground-subtle text-[10px] uppercase tracking-wider font-medium">
+    <div className="space-y-2 rounded-md border border-primary ring-1 ring-primary/30 bg-surface-1 p-3">
+      <div className="text-primary text-[10px] uppercase tracking-wider font-medium">
         {editMode ? `Edit cluster: ${name}` : 'New cluster'}
       </div>
       <p className="text-[11px] text-foreground-muted leading-snug">
