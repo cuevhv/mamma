@@ -80,3 +80,67 @@ def test_finished_cell_is_not_downgraded():
     m.tick()
     assert m.finalize_missing() == 0
     assert sink.last["ma_2d"] == "Done"
+
+
+def _fanout_monitor():
+    """ma_masks split into three jobs for sequence ``s``."""
+    tr, sink = _Transport(), _Sink()
+    nodes = {"ma_masks_init_0": "s", "ma_masks_IOI_09_0": "s", "ma_masks_finalize_0": "s"}
+    return tr, sink, ClusterMonitor(tr, "1", "/x/status.jsonl", nodes, sink)
+
+
+def test_step_with_several_jobs_is_done_only_after_the_last_one():
+    tr, sink, m = _fanout_monitor()
+    tr.emit("ma_masks", "Running", 0)
+    tr.emit("ma_masks", "Done", 1)              # the first job only
+    m.tick()
+    assert sink.last["ma_masks"] == "Queued"    # two more jobs to come, none running
+    tr.emit("ma_masks", "Running", 2)
+    tr.emit("ma_masks", "Running", 3)           # two jobs side by side
+    tr.emit("ma_masks", "Done", 4)
+    m.tick()
+    assert sink.last["ma_masks"] == "Running"   # one finished, its sibling still runs
+    tr.emit("ma_masks", "Done", 5)
+    m.tick()
+    assert sink.last["ma_masks"] == "Done"      # all three
+
+
+class _DirTransport(_Transport):
+    """A status folder with one file per job, read the way the monitor asks for it."""
+
+    def __init__(self):
+        super().__init__()
+        self.lines = []
+
+    def run(self, cmd):
+        if cmd[0] == "bash":                    # the status files, each line with its file
+            return CommandResult(0, "\n".join(self.lines))
+        return CommandResult(0, self.queue)
+
+    def emit_job(self, job, status, ts):
+        rec = json.dumps({"ts": ts, "step": "ma_masks", "seq": "s", "status": status})
+        self.lines.append(f"/x/status/s.ma_masks.{job}.jsonl:{rec}")
+
+
+def test_jobs_are_told_apart_by_their_status_file():
+    tr, sink = _DirTransport(), _Sink()
+    nodes = {"ma_masks_init_0": "s", "ma_masks_IOI_09_0": "s", "ma_masks_finalize_0": "s"}
+    m = ClusterMonitor(tr, "1", "/x/status", nodes, sink)
+    tr.emit_job("init", "Done", 1.0)
+    tr.emit_job("IOI_09", "Done", 1.0)          # same instant as init: still a second job
+    m.tick()
+    assert sink.last["ma_masks"] == "Queued"    # two of three
+    tr.emit_job("init", "Done", 2.0)            # a job reporting Done again is not a new job
+    m.tick()
+    assert sink.last["ma_masks"] == "Queued"
+    tr.emit_job("finalize", "Done", 3.0)
+    m.tick()
+    assert sink.last["ma_masks"] == "Done"
+
+
+def test_queue_view_does_not_hide_a_running_sibling():
+    tr, sink, m = _fanout_monitor()
+    tr.emit("ma_masks", "Running", 0)
+    tr.queue = json.dumps([{"DAGNodeName": "ma_masks_IOI_09_0", "JobStatus": 1}])  # idle in the queue
+    m.tick()
+    assert sink.last["ma_masks"] == "Running"

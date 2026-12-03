@@ -639,14 +639,17 @@ class _MonTransport(Transport):
         self.status_text = ""            # test appends to this
         self.condorq = "[]"              # -json response
         self.in_queue = True             # finished() flips when False
+        self.handle_text = ""            # handle.json of the run, when a test needs it
 
     def tail(self, path, offset):
         b = self.status_text.encode()
         return b[offset:].decode(), len(b)
 
     def run(self, argv):
-        if argv[0] == "bash" and "cat " in argv[-1]:   # dir-mode status read
+        if argv[0] == "bash":                          # dir-mode status read
             return CommandResult(0, self.status_text)
+        if argv[0] == "cat":                           # the submit's handle.json
+            return CommandResult(0, self.handle_text)
         if "-json" in argv:
             return CommandResult(0, self.condorq)
         if "-format" in argv:            # finished() probe
@@ -1144,6 +1147,20 @@ def test_reconcile_replays_and_finalizes_dead_run():
     assert res["alive"] is False and res["downgraded"] == 1
     assert ("ma_masks", "S", "Done") in sink.calls
     assert ("ma_2d", "S", "Cancelled") in sink.calls
+
+
+def test_reconcile_knows_the_jobs_of_a_fanned_out_step():
+    """One camera job done of three is not the step done (read from handle.json)."""
+    tr = _reconcile_transport(_jsonl(
+        {"ts": 1, "step": "ma_masks", "seq": "S", "status": "Running"},
+        {"ts": 2, "step": "ma_masks", "seq": "S", "status": "Done"},
+    ), lock_exists=True)
+    tr.handle_text = json.dumps({"node_to_seq": {
+        "ma_masks_init_0": "S", "ma_masks_IOI_09_0": "S", "ma_masks_finalize_0": "S"}})
+    sink = _RecSink()
+    reconcile(tr, "/ws/dag/7/status", "/ws/dag/7/7.dag.lock", sink)
+    assert ("ma_masks", "S", "Done") not in sink.calls
+    assert sink.calls[-1] == ("ma_masks", "S", "Queued")
 
 
 def test_reconcile_leaves_a_live_run_alone():

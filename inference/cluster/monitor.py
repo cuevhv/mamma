@@ -73,6 +73,14 @@ class ClusterMonitor:
         self._offset = 0
         self._terminal: Set[Tuple[str, str]] = set()
         self._seen: Set[Tuple[str, str]] = set()   # every (step, seq) observed
+        # With camera fan-out one (step, seq) is several jobs. The step is
+        # done for the sequence only when all of them are.
+        self._jobs: Dict[Tuple[str, str], int] = {}
+        for node, seq in node_to_seq.items():
+            key = (_node_step(node), seq)
+            self._jobs[key] = self._jobs.get(key, 0) + 1
+        self._jobs_done: Dict[Tuple[str, str], Set[str]] = {}
+        self._jobs_running: Dict[Tuple[str, str], int] = {}
         # DAGMan's .dag.lock on the shared FS: exists exactly while DAGMan
         # runs, removed on any clean exit. The authoritative liveness
         # cross-check against schedds whose condor_q serves a CACHE that can
@@ -96,20 +104,25 @@ class ClusterMonitor:
         if self._dir_mode:
             res = self.tr.run([
                 "bash", "-lc",
-                f"cat {shlex.quote(self.status_jsonl)}/*.jsonl 2>/dev/null || true",
+                # -H: every line comes with its file, which names the job.
+                f"grep -H '' {shlex.quote(self.status_jsonl)}/*.jsonl 2>/dev/null || true",
             ])
             if not res.ok:
                 return
             records = []
-            for line in (res.stdout or "").splitlines():
-                line = line.strip()
-                if not line or line in self._seen_lines:
+            for raw in (res.stdout or "").splitlines():
+                raw = raw.strip()
+                if not raw or raw in self._seen_lines:
                     continue
-                self._seen_lines.add(line)
+                self._seen_lines.add(raw)
+                path, sep, line = raw.partition(".jsonl:")
                 try:
-                    records.append(json.loads(line))
+                    record = json.loads(line if sep else raw)
                 except json.JSONDecodeError:
                     continue
+                if sep:
+                    record["_file"] = path.rsplit("/", 1)[-1]
+                records.append(record)
             # Re-establish global order across the per-cell files.
             records.sort(key=lambda r: r.get("ts") or 0)
             for r in records:
@@ -151,6 +164,11 @@ class ClusterMonitor:
         if not status:
             return
         self._seen.add((step, seq))
+        # Status files are <seq>.<step>.jsonl, or <seq>.<step>.<job>.jsonl
+        # for the several jobs of a camera fan-out.
+        prefix, name = f"{seq}.{step}.", r.get("_file") or ""
+        job = name[len(prefix):] if name.startswith(prefix) else None
+        status = self._step_status((step, seq), status, job)
         self.sink.update(step, seq, status, pid=r.get("pid"))
         if status in _TERMINAL:
             self._terminal.add((step, seq))
@@ -158,6 +176,26 @@ class ClusterMonitor:
             # A DAGMan retry, or the next fan-out cell of this (step, seq),
             # reopens it for the queue view and finalize_missing.
             self._terminal.discard((step, seq))
+
+    def _step_status(self, key: Tuple[str, str], status: str, job: Optional[str]) -> str:
+        """The state of a step for a sequence, given one of its jobs' states.
+
+        One job finishing does not finish a step that has more jobs for this
+        sequence (camera fan-out): until the last one is done the step is
+        Running while any of its jobs runs, and Queued in between.
+        """
+        running = self._jobs_running.get(key, 0)
+        if status == "Running":
+            self._jobs_running[key] = running + 1
+        elif status in _TERMINAL:
+            self._jobs_running[key] = running = max(0, running - 1)
+        if status != "Done" or self._jobs.get(key, 1) <= 1:
+            return status
+        done = self._jobs_done.setdefault(key, set())
+        done.add(job or f"#{len(done)}")      # no file name: count the records
+        if len(done) >= self._jobs[key]:
+            return "Done"
+        return "Running" if running else "Queued"
 
     def _tick_scheduler(self) -> None:
         """The scheduler's queue view fills in-flight scheduling state for
@@ -175,6 +213,8 @@ class ClusterMonitor:
             step = _node_step(node)
             if (step, seq) in self._terminal:      # JSONL already decided this cell
                 continue
+            if status == "Queued" and self._jobs_running.get((step, seq)):
+                continue                           # a sibling job of this step is running
             self._seen.add((step, seq))
             self.sink.update(step, seq, status)
             if note:
@@ -242,6 +282,18 @@ class ClusterMonitor:
         return self._lock_override_streak >= self.LOCK_OVERRIDE_PROBES
 
 
+def _submitted_nodes(transport: Transport, status_dir: str) -> Dict[str, str]:
+    """The run's jobs, from the ``handle.json`` the submit left beside the
+    status folder: with camera fan-out a step has several per sequence, and
+    the replay must know how many. Empty when the file cannot be read."""
+    try:
+        res = transport.run(["cat", status_dir.rstrip("/").rsplit("/", 1)[0] + "/handle.json"])
+        nodes = json.loads(res.stdout or "{}").get("node_to_seq") if res.ok else None
+    except Exception:  # noqa: BLE001 - an unreadable handle only loses the job counts
+        nodes = None
+    return nodes if isinstance(nodes, dict) else {}
+
+
 def reconcile(transport: Transport, status_dir: str, dag_lock: str,
               sink: StatusSink) -> dict:
     """One-shot re-sync of a run's board rows from the cluster's durable state.
@@ -267,7 +319,7 @@ def reconcile(transport: Transport, status_dir: str, dag_lock: str,
         # evidence would cancel a run that is about to start.
         return {"alive": None, "seen": 0, "downgraded": 0,
                 "note": "status dir absent; left untouched"}
-    mon = ClusterMonitor(transport, None, status_dir, {}, sink)
+    mon = ClusterMonitor(transport, None, status_dir, _submitted_nodes(transport, status_dir), sink)
     mon._tick_jsonl()
     alive = False
     if dag_lock:
