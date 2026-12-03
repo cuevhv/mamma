@@ -14,7 +14,10 @@ import {
   ScrollText,
   X,
 } from 'lucide-react';
-import { domainFromAccountLabel, useCredentials, verifyMpiCredentials } from './CredentialsContext';
+import { toast } from 'sonner';
+import {
+  domainFromAccountLabel, useCredentials, verifyHfStatus, verifyMpiCredentials, type HfStatus,
+} from './CredentialsContext';
 
 /*
  * Data readiness panel — companion to ExampleDataPanel on the Home page.
@@ -31,6 +34,10 @@ import { domainFromAccountLabel, useCredentials, verifyMpiCredentials } from './
  *             to the user too.
  *   manual  → expand a short inline docs block (the file is not
  *             automatable to fetch).
+ *   hf_hub  → nothing to download here (a run fetches the model on first
+ *             use); for a gated model the row checks the Hugging Face
+ *             sign-in and the access grant on its own and says what, if
+ *             anything, is missing.
  *
  * Polling is scoped: the panel only polls /api/data/readiness/job/<id>
  * while at least one job is in flight, and re-probes /status when a
@@ -474,6 +481,18 @@ function AssetRow({
   const errored = !!job && job.state === 'error';
   const showsTrustBadge =
     asset.source.kind === 'mpi' && signedIn && !asset.present && !downloading;
+  // A Hugging Face model downloads by itself. For a gated one the sign-in or
+  // the access grant can be missing, so the row checks both without being asked.
+  const needsHf = asset.source.kind === 'hf_hub' && asset.source.gated && !asset.present;
+  const [hf, setHf] = useState<HfStatus | null>(null);
+  const [hfNonce, setHfNonce] = useState(0);
+  useEffect(() => {
+    if (!needsHf) return;
+    let live = true;
+    setHf(null);
+    verifyHfStatus(undefined, asset.id).then(st => { if (live) setHf(st); });
+    return () => { live = false; };
+  }, [needsHf, asset.id, hfNonce]);
 
   return (
     <li className="px-5 py-2.5">
@@ -515,6 +534,18 @@ function AssetRow({
             uses {asset.source.account_label} credentials
           </span>
         )}
+        {needsHf && hf && (
+          <span
+            className={'hidden md:inline-flex items-center text-[10.5px] flex-shrink-0 ' +
+              (hf.access ? 'text-status-completed/80' : 'text-status-pending')}
+            title={hf.access
+              ? `Signed in to Hugging Face${hf.user ? ` as ${hf.user}` : ''}, access granted. The model downloads by itself on the first run or cluster submit.`
+              : hf.detail}
+          >
+            {hf.access ? 'signed in · downloads on first use'
+              : hf.logged_in ? 'signed in · no access yet' : 'not signed in'}
+          </span>
+        )}
         <span className="text-foreground-faint text-[11px] font-mono tabular-nums flex-shrink-0 w-[60px] text-right">
           {asset.present
             ? formatBytes(asset.size_bytes)
@@ -526,6 +557,7 @@ function AssetRow({
             job={job}
             isExpanded={isExpanded}
             signedIn={signedIn}
+            hf={hf}
             onToggleExpand={onToggleExpand}
             onStartPublic={onStartPublic}
             onMpiAction={onMpiAction}
@@ -567,6 +599,8 @@ function AssetRow({
       {isExpanded && asset.source.kind === 'hf_hub' && (
         <HFHubInline
           source={asset.source}
+          status={hf}
+          onRecheck={() => setHfNonce(n => n + 1)}
           onClose={onToggleExpand}
         />
       )}
@@ -625,12 +659,13 @@ function StatusDot({
 // ───────────────────────── action chip ─────────────────────────────────
 
 function ActionChip({
-  asset, job, isExpanded, signedIn, onToggleExpand, onStartPublic, onMpiAction,
+  asset, job, isExpanded, signedIn, hf, onToggleExpand, onStartPublic, onMpiAction,
 }: {
   asset: Asset;
   job: JobResponse | null;
   isExpanded: boolean;
   signedIn: boolean;
+  hf: HfStatus | null;
   onToggleExpand: () => void;
   onStartPublic: () => void;
   onMpiAction: () => void;
@@ -699,9 +734,9 @@ function ActionChip({
     );
   }
   if (asset.source.kind === 'hf_hub') {
-    // Lazy-download: the run will fetch it on first use. The chip
-    // opens prep steps (request access + hf-login) but there's no
-    // local download to kick off here.
+    // Lazy-download: the run will fetch it on first use, so there's no
+    // local download to kick off here. The chip names the one thing still
+    // missing (sign-in or access) and opens the details.
     return (
       <button
         onClick={onToggleExpand}
@@ -713,8 +748,11 @@ function ActionChip({
             : 'border-border hover:border-primary/60 hover:text-primary text-foreground-muted')
         }
       >
-        {isExpanded ? <X className="w-3 h-3" /> : <ScrollText className="w-3 h-3" />}
-        {isExpanded ? 'close' : 'setup'}
+        {isExpanded ? <X className="w-3 h-3" />
+          : hf && !hf.access && !hf.logged_in ? <LogIn className="w-3 h-3" />
+          : <ScrollText className="w-3 h-3" />}
+        {isExpanded ? 'close'
+          : !hf ? 'setup' : hf.access ? 'details' : hf.logged_in ? 'get access' : 'sign in'}
       </button>
     );
   }
@@ -964,8 +1002,16 @@ function DocsInline({
 }
 
 function HFHubInline({
-  source, onClose,
-}: { source: AssetSourceHfHub; onClose: () => void }) {
+  source, status, onRecheck, onClose,
+}: {
+  source: AssetSourceHfHub;
+  status: HfStatus | null;
+  onRecheck: () => void;
+  onClose: () => void;
+}) {
+  // Only a gated model needs the sign-in; a public one keeps its plain steps.
+  const granted = !!status?.access;
+  const loginCommand = status?.login_command || 'hf auth login';
   return (
     <div className="mt-2.5 ml-6 rounded-md border border-border-subtle bg-surface-2/60 p-3">
       <div className="flex items-center justify-between mb-2">
@@ -980,7 +1026,56 @@ function HFHubInline({
           <X className="w-3 h-3" />
         </button>
       </div>
-      {source.steps.length > 0 && (
+      {source.gated && (
+      <div className="text-[12px] text-foreground-muted leading-relaxed mb-2 space-y-1.5">
+        {status === null ? (
+          <div className="text-foreground-faint">Checking your Hugging Face sign-in…</div>
+        ) : status.access ? (
+          <div className="flex items-start gap-1.5">
+            <Check className="w-3.5 h-3.5 text-status-completed mt-0.5 flex-shrink-0" />
+            <span>
+              Signed in to Hugging Face{status.user ? ` as ${status.user}` : ''}, with access
+              to {source.model_id}. Nothing to do here: the weights download by themselves on
+              the first ma_masks run or cluster submit.
+            </span>
+          </div>
+        ) : status.logged_in ? (
+          <div className="flex items-start gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 text-status-pending mt-0.5 flex-shrink-0" />
+            <span>
+              Signed in to Hugging Face{status.user ? ` as ${status.user}` : ''}, but this
+              account has no access to {source.model_id} yet. Request it on the model page
+              below, wait for the approval, then check again.
+            </span>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-start gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-status-pending mt-0.5 flex-shrink-0" />
+              <span>
+                Not signed in to Hugging Face on this machine. Run this once in a terminal
+                (no environment to activate), then check again. The token is typed there
+                and stored by Hugging Face's own tool, not by MAMMA.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 ml-5">
+              <code className="font-mono text-[11px] text-foreground bg-surface-2 border border-border-subtle rounded px-1.5 py-0.5 break-all">
+                {loginCommand}
+              </code>
+              <button type="button"
+                onClick={() => { navigator.clipboard?.writeText(loginCommand); toast.success('Copied'); }}
+                className="text-primary text-[11px] hover:underline flex-shrink-0">
+                Copy
+              </button>
+            </div>
+            {status.detail && (
+              <div className="ml-5 text-[11px] text-foreground-faint">{status.detail}</div>
+            )}
+          </>
+        )}
+      </div>
+      )}
+      {(!source.gated || !granted) && source.steps.length > 0 && (
         <ol className="space-y-1.5 list-decimal list-inside marker:text-foreground-faint marker:text-[11px]">
           {source.steps.map((step, idx) => (
             <li key={idx} className="text-[12px] text-foreground-muted leading-relaxed">
@@ -990,13 +1085,20 @@ function HFHubInline({
         </ol>
       )}
       <div className="mt-2.5 flex items-center gap-3">
+        {source.gated && status !== null && !granted && (
+          <button type="button" onClick={onRecheck}
+            className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline flex-shrink-0">
+            <RotateCcw className="w-3 h-3" />
+            check again
+          </button>
+        )}
         <a
           href={source.register_url}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-1.5 text-[11px] text-primary hover:underline"
         >
-          {source.gated ? `Request access · ${source.model_id}` : `Open ${source.model_id}`}
+          {source.gated && !granted ? `Request access · ${source.model_id}` : `Open ${source.model_id}`}
           <ExternalLink className="w-3 h-3" />
         </a>
         <span className="text-[10.5px] text-foreground-faint font-mono truncate">

@@ -211,9 +211,10 @@ ASSETS: Tuple[InstallationAsset, ...] = (
             files=("config.json", "sam3.pt"),
             steps=(
                 "Request access on the SAM 3 Hugging Face page; wait for approval.",
-                "Activate the env: micromamba activate mamma (or conda activate mamma).",
-                "Authenticate once: hf auth login.",
-                "Weights download lazily on the first ma_masks run; no action needed here.",
+                "Sign in once, in a terminal: hf auth login (hf comes with the Python "
+                "environment that runs MAMMA or its GUI).",
+                "The weights then download by themselves on the first ma_masks run "
+                "or cluster submit; no action needed here.",
             ),
         ),
     ),

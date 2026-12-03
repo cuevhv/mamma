@@ -25,6 +25,7 @@ import dataclasses
 import logging
 import os
 import re
+import sys
 import threading
 import time
 import urllib.parse
@@ -40,7 +41,7 @@ from flask import Flask, jsonify, request
 # and credentials never appear in any error string returned to the user.
 from data_readiness import (
     _ALLOWED_HOSTS, _MPI_DOWNLOAD_URL, _DOWNLOAD_LIMIT_MSG,
-    _check_url, _is_html_error, _safe_error, _wget_post,
+    HFHubSource, _check_url, _find_asset, _is_html_error, _safe_error, _wget_post,
 )
 
 # huggingface_hub backs the (default) HF synthetic-training family. Import it
@@ -104,6 +105,13 @@ def _hf_access_msg() -> str:
         "paste a token), then accept the license at "
         f"https://huggingface.co/datasets/{_HF_REPO} to be granted access."
     )
+
+
+def _hf_login_command() -> str:
+    """``hf auth login``, with the full path of the ``hf`` program that sits
+    beside the GUI's own Python, so it runs without activating any environment."""
+    hf = Path(sys.executable).parent / "hf"
+    return f"{hf} auth login" if hf.is_file() else "hf auth login"
 
 
 # ─── bash-array parser ────────────────────────────────────────────────────
@@ -1086,31 +1094,43 @@ def register_routes(app: Flask) -> None:
 
     @app.post("/api/datasets/hf-status")
     def _datasets_hf_status():
-        """Report Hugging Face auth state for the synthetic-training panel.
+        """Report Hugging Face auth state for the synthetic-training panel
+        and for the model rows of the data panel.
 
         Resolves the pasted token (if any) or the cached `hf auth login` /
         HF_TOKEN, returns whether the user is logged in and whether they have
-        access to the gated MammaSyn repo. The token is never echoed or
-        logged."""
-        if not _HF_AVAILABLE:
-            return jsonify({"logged_in": False, "detail": "huggingface_hub not installed."})
+        access to the gated MammaSyn repo, or with ``asset`` to that data
+        panel asset's model repo. The token is never echoed or logged."""
         body = request.get_json(silent=True) or {}
+        repo, repo_type, denied = _HF_REPO, "dataset", _hf_access_msg()
+        if body.get("asset"):
+            asset = _find_asset(str(body["asset"]))
+            # Only a gated model needs a sign-in; a public one has nothing to check.
+            if (asset is None or not isinstance(asset.source, HFHubSource)
+                    or not asset.source.gated):
+                return jsonify({"logged_in": False, "detail": "Not a gated Hugging Face asset."}), 404
+            repo, repo_type = asset.source.model_id, "model"
+            denied = (f"This account has no access to {repo} yet. Request it at "
+                      f"{asset.source.register_url} and wait for approval.")
+        login = {"login_command": _hf_login_command()}
+        if not _HF_AVAILABLE:
+            return jsonify({"logged_in": False, "detail": "huggingface_hub not installed.", **login})
         token = str(body.get("hf_token") or "") or get_token()
         if not token:
-            return jsonify({"logged_in": False})
+            return jsonify({"logged_in": False, **login})
         try:
             who = HfApi().whoami(token=token)
             user = who.get("name") if isinstance(who, dict) else None
         except Exception as exc:  # noqa: BLE001
-            return jsonify({"logged_in": False, "detail": _safe_error(exc)})
-        out = {"logged_in": True, "user": user}
+            return jsonify({"logged_in": False, "detail": _safe_error(exc), **login})
+        out = {"logged_in": True, "user": user, **login}
         try:
-            auth_check(_HF_REPO, repo_type="dataset", token=token)
+            auth_check(repo, repo_type=repo_type, token=token)
             out["access"] = True
         except (GatedRepoError, RepositoryNotFoundError):
             out["access"] = False
             out["gated"] = True
-            out["detail"] = _hf_access_msg()
+            out["detail"] = denied
         except Exception as exc:  # noqa: BLE001
             out["access"] = False
             out["detail"] = _safe_error(exc)

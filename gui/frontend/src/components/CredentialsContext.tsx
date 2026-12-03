@@ -125,9 +125,11 @@ export async function verifyMpiCredentials(
 export interface HfStatus {
   logged_in: boolean;
   user?: string;
-  access?: boolean;   // has access to the gated MammaSyn dataset
+  access?: boolean;   // has access to the gated MammaSyn dataset (or the asset's model)
   gated?: boolean;    // logged in but license not yet accepted
   detail?: string;
+  /** `hf auth login` with the full path of the GUI's own hf program. */
+  login_command?: string;
 }
 
 /**
@@ -136,13 +138,15 @@ export interface HfStatus {
  * HF_TOKEN on the backend. The token is sent once over the local API and never
  * persisted (the backend never echoes or logs it). Returns a best-effort
  * status; on any failure `logged_in` is false with a `detail` message.
+ * With `asset` (a data-panel asset id such as `sam3`) the access check is for
+ * that asset's model instead of the MammaSyn dataset.
  */
-export async function verifyHfStatus(token?: string): Promise<HfStatus> {
+export async function verifyHfStatus(token?: string, asset?: string): Promise<HfStatus> {
   try {
     const r = await fetch('/api/datasets/hf-status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(token ? { hf_token: token } : {}),
+      body: JSON.stringify({ ...(token ? { hf_token: token } : {}), ...(asset ? { asset } : {}) }),
     });
     const data = (await r.json().catch(() => ({}))) as HfStatus;
     if (!r.ok) return { logged_in: false, detail: data.detail || `HTTP ${r.status}` };
