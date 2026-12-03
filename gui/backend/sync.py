@@ -482,7 +482,8 @@ def fanout_cell_logs(file_path, tail_lines=60):
         return None
     rank = {"init": 0, "finalize": 2}
     cell_of = lambda p: p[len(stem) + 1:-len(ext)]
-    parts = [f"# This step ran as {len(cells)} cluster jobs (camera fan-out), one log each.\n"
+    jobs = "1 cluster job" if len(cells) == 1 else f"{len(cells)} cluster jobs"
+    parts = [f"# This step ran as {jobs} (camera fan-out), one log each.\n"
              f"# Last {tail_lines} lines of each; the full logs are next to this path.\n"]
     for p in sorted(cells, key=lambda p: (rank.get(cell_of(p), 1), cell_of(p))):
         with open(p, "rb") as f:
