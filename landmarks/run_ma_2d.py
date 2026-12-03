@@ -62,7 +62,9 @@ def parser():
     args.add_argument('--seq_name', type=str, default='', help='sequence name')
     args.add_argument('--dataset_name', type=str, default='', help='dataset name')
     args.add_argument('--camera_id', type=str, default='', help='camera id number')
-    args.add_argument('--mask_path', type=str, default=None, help='path to detectron2 mask model')
+    args.add_argument('--mask_path', type=str, default=None,
+                      help='folder with the person masks from ma_masks; without it, people are found '
+                           'with a detectron2 box detector')
     args.add_argument('--video_fps', type=float, default=5.0, help='FPS for generated videos')
     args.add_argument('--cam_names', nargs='*', default=None, help='space-separated camera names (e.g., IOI_01 IOI_02)')
     args.add_argument('--disable-visualizations', '--disable_visualizations',
