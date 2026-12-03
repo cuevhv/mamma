@@ -234,6 +234,9 @@ def _do_connect(name: str, persist: str) -> int:
     if argv is None:
         print("Local transport: no authentication involved.")
         return 0
+    # First line before any network call: the check below is a full login
+    # attempt and can take many seconds on a slow login node.
+    print(f"Checking for an open login to {prof.host} ...", flush=True)
     if tr.master_alive():
         print(f"A session for '{prof.name}' is already active; nothing to do.")
         return 0

@@ -60,6 +60,10 @@ from objects.sequences import get_sequences_from_data
 
 LOCAL_USER = os.environ.get("MAMMA_LOCAL_USER") or getpass.getuser()
 
+# The GUI has no terminal to answer a password prompt in: ssh must fail at
+# once instead of asking. The task runner this app starts inherits it.
+os.environ.setdefault("MAMMA_SSH_NO_PROMPT", "1")
+
 # Default data dir lives inside the gui/ subdir at ./var/ so users don't
 # accumulate state under $HOME and `git clean -fdx` resets the slate.
 # Override with MAMMA_DATA_DIR (or MAMMA_INTERFACE_DIR / MAMMA_DB_PATH for

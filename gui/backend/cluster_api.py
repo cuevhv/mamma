@@ -155,14 +155,23 @@ def test_cluster(name):
         return jsonify({"error": f"profile {name!r} not found"}), 404
 
     tr = remote_mod.make_transport(prof)
+    tr.timeout = 60          # someone is waiting at the form
     checks = []
 
     echo = tr.run(["echo", "ok"])
     conn_ok = echo.ok and echo.stdout.strip().endswith("ok")
-    checks.append({"label": "connection + auth", "ok": conn_ok,
-                   "detail": "" if conn_ok else echo.stderr.strip()[:200]})
     if not conn_ok:
-        return jsonify({"profile": name, "ok": False, "checks": checks})
+        # ssh prints the node's welcome text first: the reason is its last line.
+        reason = (echo.stderr.strip().splitlines() or ["no answer"])[-1][:200]
+        connect = None
+        if "Permission denied" in echo.stderr:
+            reason = (f"no open login to {prof.host}: run the command below in "
+                      "a terminal, then test again")
+            connect = f"python -m inference cluster connect {shlex.quote(name)}"
+        checks.append({"label": "connection + auth", "ok": False, "detail": reason})
+        return jsonify({"profile": name, "ok": False, "checks": checks,
+                        "connectCommand": connect})
+    checks.append({"label": "connection + auth", "ok": True, "detail": ""})
 
     try:
         sched = scheduler_mod.get_scheduler(prof.scheduler)

@@ -44,7 +44,8 @@ package, for example `No module named 'loguru'`.
 - **SSH access.** You can log in to the cluster's login node from the machine running MAMMA, with
   your SSH keys or ssh-agent. Clusters that need a password or 2FA work through a one-time
   `python -m inference cluster connect <profile>` session in a terminal. MAMMA never asks for or
-  stores a password.
+  stores a password. With no login open, *Save & test* shows that command; the GUI never
+  leaves ssh waiting for a password.
 - **A shared workspace.** A folder of yours on the cluster's shared filesystem, visible from the
   login node and every execute node. MAMMA copies its code there (rsync) and writes run configs,
   logs and outputs under it.

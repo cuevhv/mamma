@@ -37,8 +37,18 @@ class CommandResult:
         return self.returncode == 0
 
 
+# Set to "1" by a process whose user has no terminal to answer in (the GUI
+# backend, and the task runner it starts): ssh then fails at once instead of
+# asking for a password.
+NO_PROMPT_ENV = "MAMMA_SSH_NO_PROMPT"
+
+
 class Transport:
     """Abstract transport. Subclasses implement the primitives."""
+
+    #: Seconds a ``run``/``run_script`` call may take; None = no limit. Set
+    #: it where someone waits for the answer (a GUI page), never on a submit.
+    timeout: Optional[float] = None
 
     # --- primitives -------------------------------------------------------
     def run(self, argv: List[str]) -> CommandResult:
@@ -201,6 +211,10 @@ class SshTransport(Transport):
                 "-o", f"ControlPath={self.control_path}",
                 "-o", "ControlPersist=120"]
         opts += self.ssh_opts
+        # After ssh_opts: ssh keeps the first value, so a profile can override.
+        opts += ["-o", "ConnectTimeout=15"]
+        if os.environ.get(NO_PROMPT_ENV) == "1":
+            opts += ["-o", "BatchMode=yes"]
         return opts
 
     # --- authentication ----------------------------------------------------
@@ -217,9 +231,8 @@ class SshTransport(Transport):
     def _auth_probe_argv(self) -> List[str]:
         # BatchMode forbids prompts, so this succeeds only via keys/agent or
         # a live master; ConnectTimeout keeps the GUI status check snappy.
-        return ["ssh", *self._ssh_opts(),
-                "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
-                self._target, "true"]
+        return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
+                *self._ssh_opts(), self._target, "true"]
 
     def connect_argv(self, persist: str = "8h") -> List[str]:
         opts = ["-p", str(self.port),
@@ -227,6 +240,7 @@ class SshTransport(Transport):
                 "-o", f"ControlPath={self.control_path}",
                 "-o", f"ControlPersist={persist}"]
         opts += self.ssh_opts
+        opts += ["-o", "ConnectTimeout=20"]     # a node that never answers
         return ["ssh", *opts, self._target, "true"]
 
     def master_alive(self) -> bool:
@@ -238,8 +252,12 @@ class SshTransport(Transport):
                        capture_output=True, text=True)
 
     def auth_ok(self) -> bool:
-        return subprocess.run(self._auth_probe_argv(),
-                              capture_output=True, text=True).returncode == 0
+        # A slow login node answers each offered key late: bound the wait.
+        try:
+            return subprocess.run(self._auth_probe_argv(), capture_output=True,
+                                  text=True, timeout=20).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False
 
     def _ssh_base(self) -> List[str]:
         return ["ssh", *self._ssh_opts(), self._target]
@@ -248,16 +266,20 @@ class SshTransport(Transport):
         return "ssh " + " ".join(shlex.quote(t) for t in self._ssh_opts())
 
     # --- primitives -------------------------------------------------------
-    def run(self, argv: List[str]) -> CommandResult:
-        remote_cmd = shlex.join(argv)
-        p = subprocess.run(self._ssh_base() + [remote_cmd],
-                           capture_output=True, text=True)
+    def _ssh_run(self, remote_cmd: str) -> CommandResult:
+        try:
+            p = subprocess.run(self._ssh_base() + [remote_cmd], capture_output=True,
+                               text=True, timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            return CommandResult(124, "", f"no answer from {self.host} within "
+                                          f"{self.timeout:g} s")
         return CommandResult(p.returncode, p.stdout, p.stderr)
 
+    def run(self, argv: List[str]) -> CommandResult:
+        return self._ssh_run(shlex.join(argv))
+
     def run_script(self, script: str) -> CommandResult:
-        p = subprocess.run(self._ssh_base() + [script],
-                           capture_output=True, text=True)
-        return CommandResult(p.returncode, p.stdout, p.stderr)
+        return self._ssh_run(script)
 
     def put(self, local_path: str, remote_path: str) -> None:
         self.mkdirs(os.path.dirname(remote_path) or ".")

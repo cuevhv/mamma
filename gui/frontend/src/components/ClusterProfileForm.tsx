@@ -88,6 +88,7 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checks, setChecks] = useState<Check[] | null>(null);
+  const [connectCommand, setConnectCommand] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/schedulers')
@@ -192,6 +193,7 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
   const onSaveAndTest = async () => {
     setBusy(true);
     setChecks(null);
+    setConnectCommand(null);
     try {
       if (!(await save())) return;
       const res = await fetch(`/api/clusters/${encodeURIComponent(name.trim())}/test`, {
@@ -199,6 +201,7 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
       });
       const j = await res.json().catch(() => ({}));
       setChecks(j.checks || []);
+      setConnectCommand(j.connectCommand || null);
       if (j.ok) {
         toast.success(`Cluster '${name.trim()}' connected`);
         onSaved(name.trim());
@@ -445,6 +448,22 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
               {c.detail && <span className="text-foreground-faint truncate">: {c.detail}</span>}
             </div>
           ))}
+          {connectCommand && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+              <code className="font-mono text-foreground bg-surface-2 border border-border-subtle rounded px-1.5 py-0.5">
+                {connectCommand}
+              </code>
+              <button type="button"
+                onClick={() => { navigator.clipboard?.writeText(connectCommand); toast.success('Copied'); }}
+                className="text-primary hover:underline">
+                Copy
+              </button>
+              <button type="button" disabled={busy} onClick={onSaveAndTest}
+                className="text-foreground-faint hover:text-foreground hover:underline disabled:opacity-50">
+                check again
+              </button>
+            </div>
+          )}
         </div>
       )}
 
