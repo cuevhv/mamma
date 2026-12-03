@@ -31,6 +31,18 @@ function Hint({ children }: { children: ReactNode }) {
   );
 }
 
+/** Where this machine sees a cluster path, by the Shared folders pairs (the
+ *  longest matching folder wins, as in the backend's path_map). The path itself
+ *  when no pair covers it. */
+function onThisMachine(clusterPath: string, pairs: { cluster: string; local: string }[]): string {
+  const path = clusterPath.trim();
+  const hit = pairs
+    .map(p => ({ c: p.cluster.trim().replace(/\/+$/, ''), l: p.local.trim().replace(/\/+$/, '') }))
+    .filter(p => p.c && p.l && (path === p.c || path.startsWith(p.c + '/')))
+    .sort((a, b) => b.c.length - a.c.length)[0];
+  return hit ? hit.l + path.slice(hit.c.length) : path;
+}
+
 const STEP_NAMES = ['ma_cap', 'ma_masks', 'ma_2d', 'ma_3d', 'ma_vis'] as const;
 // Built-in per-step MAXJOBS baselines (inference/cluster/resources.py),
 // shown as placeholders so the effective value is visible when unset.
@@ -221,12 +233,20 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
         <input className={INPUT} value={username} onChange={e => setUsername(e.target.value)}
           placeholder="your cluster username" />
       </FieldRow>
-      <FieldRow label="Workspace">
+      <FieldRow label="Cluster workspace">
         <div className="space-y-1">
           <input className={INPUT} value={workspaceRoot} onChange={e => setWorkspaceRoot(e.target.value)}
             placeholder="/shared/you/mamma-workspace" />
+          {workspaceRoot.trim() && onThisMachine(workspaceRoot, pathMap) !== workspaceRoot.trim() && (
+            <div className="text-foreground-muted text-[11px] leading-relaxed">
+              This machine sees that folder at{' '}
+              <span className="font-mono text-foreground">{onThisMachine(workspaceRoot, pathMap)}</span>
+              {' '}(from Shared folders).
+            </div>
+          )}
           <div className="text-foreground-faint text-[11px] leading-relaxed">
-            MAMMA's folder on the cluster's <span className="text-foreground-muted">shared filesystem</span>:
+            A path <span className="text-foreground-muted">on the cluster</span>, never a path of this machine.
+            It is MAMMA's folder on the cluster's <span className="text-foreground-muted">shared filesystem</span>:
             the synced repo, run configs, DAG files, logs, and all step outputs live here.
             Write it exactly as the cluster nodes see it (login and execute nodes).
             If that storage is also mounted on this machine, prefer the name valid on both
@@ -238,6 +258,13 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
       </FieldRow>
       <FieldRow label="Shared folders">
         <div className="space-y-1">
+          {pathMap.length > 0 && (
+            <div className="flex items-center gap-2 text-foreground-faint text-[10px] uppercase tracking-[0.14em]">
+              <span className="flex-1">As the cluster sees it</span>
+              <span className="flex-1">As this machine sees it</span>
+              <span className="px-1 invisible">✕</span>
+            </div>
+          )}
           {pathMap.map((pair, i) => (
             <div key={i} className="flex items-center gap-2">
               <input className={INPUT} value={pair.cluster} aria-label="Folder as the cluster sees it"
