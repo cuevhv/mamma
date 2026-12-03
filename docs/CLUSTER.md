@@ -59,6 +59,8 @@ package, for example `No module named 'loguru'`.
   the SAM 2 and landmark checkpoints, the SMPL-X body model, the VPoser prior and the downsampled
   vertices to `<workspace>/repo/data/`, sending only files that are missing or differ. Your local
   copy wins and nothing is deleted on the cluster. The first submit uploads about 3 GB.
+  A landmark checkpoint of your own, named by an absolute path, is handled the same way: used where
+  it is when the cluster reads that path, otherwise copied once to `<workspace>/repo/data/weights/ma_2d/custom/`.
 - **Hugging Face models.** The models ma_masks loads from the Hugging Face cache (CLIP, the D-FINE
   person detector, and SAM 3 for the SAM 3 segmenters) are copied the same way, from your machine's
   cache to `<workspace>/repo/data/hf_cache/`. Only the ones the run uses are copied, and the jobs

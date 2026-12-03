@@ -9,6 +9,7 @@ is just the client-side choreography.
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import os
 import posixpath
@@ -295,7 +296,16 @@ def submit_remote(
     tr.mkdirs(posixpath.dirname(remote_task))
     # The task and capture files name paths as this machine sees them.
     capture, capture_changed = _cluster_capture(task_cfg, profile, local_repo)
+    checkpoint = _stage_checkpoint(tr, profile, task_cfg) if do_sync and not dry_run else None
     task_cfg = _map_strings(task_cfg, profile.to_cluster)
+    if checkpoint:
+        task_cfg["ma_2d"]["weights"] = checkpoint
+    if capture is not None and not capture_changed:
+        # A capture file that only this machine has (outside the repo, or in a
+        # folder the code sync skips): the cluster needs a copy as well.
+        named = task_cfg["global"]["capture_json"]
+        capture_changed = not tr.exists(
+            named if posixpath.isabs(named) else posixpath.join(profile.resolved_repo_dir(), named))
     if capture_changed:
         remote_capture = posixpath.join(ws, "run_configs", f"{log_tag}.capture.json")
         _put_json(tr, capture, remote_capture)
@@ -433,6 +443,46 @@ def _cluster_capture(task_cfg: dict, profile: ClusterProfile,
         if isinstance(value, str) and value and not posixpath.isabs(value):
             capture[key] = posixpath.normpath(posixpath.join(home, value))
     return capture, changed
+
+
+CUSTOM_CHECKPOINT_DIR = "data/weights/ma_2d/custom"
+
+
+def _stage_checkpoint(tr: Transport, profile: ClusterProfile, cfg: dict) -> Optional[str]:
+    """Make a MammaNet checkpoint named by an absolute path readable on the
+    cluster. Returns the path the run must name there, or None to keep the
+    config value (a repo-relative checkpoint: the model file sync covers it).
+
+    ``cfg`` holds paths as this machine names them. A file the cluster sees
+    (shared storage, a Shared folder) is used where it is. Any other file is
+    copied to the cluster repo: the copy is skipped while the file there has
+    the same size and date, so only the first submit of a checkpoint
+    transfers it."""
+    step = cfg.get("ma_2d") or {}
+    weights = step.get("weights")
+    if not (step.get("enabled") and isinstance(weights, str) and weights):
+        return None
+    local = os.path.expanduser(os.path.expandvars(weights))
+    if not os.path.isabs(local):
+        return None
+    seen_as = profile.to_cluster(local)
+    if tr.exists(seen_as):
+        return seen_as
+    if not os.path.isfile(local):
+        raise RuntimeError(
+            f"the cluster cannot see the MammaNet checkpoint {seen_as}, and it "
+            "is not a file on this machine either.")
+    # The folder name keeps two checkpoints with one file name apart.
+    key = hashlib.sha1(os.path.abspath(local).encode()).hexdigest()[:8]
+    remote = posixpath.join(profile.resolved_repo_dir(), CUSTOM_CHECKPOINT_DIR, key,
+                            os.path.basename(local))
+    res = tr.sync_path(local, remote)
+    if not res.ok:
+        raise RuntimeError(f"checkpoint copy failed ({local}): "
+                           f"{res.stderr.strip() or res.returncode}")
+    done = "copied to" if _itemized_changes(res.stdout) else "already on"
+    print(f"[cluster] MammaNet checkpoint: {done} '{profile.name}' ({remote})", flush=True)
+    return remote
 
 
 def _unseen_inputs(tr: Transport, profile: ClusterProfile, cfg: dict,

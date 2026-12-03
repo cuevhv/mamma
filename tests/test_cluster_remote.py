@@ -444,8 +444,9 @@ def test_submit_remote_uploads_paths_as_the_cluster_sees_them(tmp_path):
     # this capture file names no mapped path: the synced copy serves, none is uploaded
     assert cfg["global"]["capture_json"] == "captures/dance.json"
     assert list(tr.uploaded) == ["/is/cluster/me/ws/run_configs/r.json"]
-    # footage up to the placeholder, and the calibration, were looked up on the cluster
-    assert tr.checked == ["/is/cluster/data/dance", "/is/cluster/data/dance/calib.yaml"]
+    # the capture file, the footage up to the placeholder and the calibration were looked up
+    assert tr.checked == ["/is/cluster/me/ws/repo/captures/dance.json",
+                          "/is/cluster/data/dance", "/is/cluster/data/dance/calib.yaml"]
 
 
 def test_submit_remote_uploads_a_capture_copy_when_it_names_mapped_paths(tmp_path):
@@ -479,7 +480,8 @@ def test_submit_remote_without_path_map_uploads_the_config_unchanged(tmp_path):
     assert uploaded == sent
     assert list(tr.uploaded) == ["/ws/run_configs/r.json"]
     # a repo-relative path is looked up in the cluster's repo copy
-    assert tr.checked == ["/Volumes/cluster/data/dance", "/ws/repo/configs/calib.yaml"]
+    assert tr.checked == ["/ws/repo/captures/dance.json",
+                          "/Volumes/cluster/data/dance", "/ws/repo/configs/calib.yaml"]
 
 
 def test_submit_remote_stops_when_the_cluster_cannot_see_the_footage(tmp_path):
@@ -501,6 +503,117 @@ def test_submit_remote_stops_when_the_cluster_cannot_see_the_footage(tmp_path):
         json.dump(cfg, f)
     remote_mod.submit_remote(_mapped_profile(), task, out_tag="r", transport=tr,
                              do_sync=False, local_repo=str(tmp_path))
+
+
+def test_submit_remote_uploads_a_capture_file_the_cluster_cannot_read(tmp_path):
+    """No path to rewrite, but the file itself is only on this machine."""
+    task = _laptop_run(tmp_path, {"sequences": {}, "ioi_root": "/is/cluster/data/footage",
+                                  "calib": "/is/cluster/data/calib.yaml"})
+    local_capture = str(tmp_path / "captures" / "dance.json")       # named by its full path
+    with open(task) as f:
+        cfg = json.load(f)
+    cfg["global"]["capture_json"] = local_capture
+    with open(task, "w") as f:
+        json.dump(cfg, f)
+    prof = profile_mod.ClusterProfile(name="p", host="h", workspace_root="/is/cluster/me/ws")
+    tr = _UploadTransport(missing={local_capture})
+    remote_mod.submit_remote(prof, task, out_tag="r", transport=tr, do_sync=False,
+                             local_repo=str(tmp_path))
+    copy = "/is/cluster/me/ws/run_configs/r.capture.json"
+    assert tr.uploaded[copy]["ioi_root"] == "/is/cluster/data/footage"
+    assert tr.uploaded["/is/cluster/me/ws/run_configs/r.json"]["global"]["capture_json"] == copy
+    # a capture file the cluster reads at that path is not uploaded again
+    tr2 = _UploadTransport()
+    remote_mod.submit_remote(prof, task, out_tag="r", transport=tr2, do_sync=False,
+                             local_repo=str(tmp_path))
+    assert copy not in tr2.uploaded
+
+
+class _CkptTransport(_UploadTransport):
+    """Also records single-path copies; ``sent`` says whether rsync transferred."""
+
+    def __init__(self, missing=(), sent=True):
+        super().__init__(missing)
+        self.copies, self._sent = [], sent
+
+    def sync_path(self, local_path, remote_path, dry_run=False, keep_links=False):
+        self.copies.append((local_path, remote_path))
+        return CommandResult(0, ">f+++++++++ x.ckpt\n" if self._sent else "")
+
+
+def _ckpt_run(tmp_path, weights):
+    """A run that starts at ma_2d with ``weights`` as its checkpoint."""
+    task = tmp_path / "task.json"
+    task.write_text(json.dumps({
+        "global": {"out_dir": "output"},
+        "ma_cap": {"enabled": False},
+        "ma_2d": {"enabled": True, "script": "run_ma_2d.py", "repo_path": "landmarks",
+                  "weights": weights},
+    }))
+    return str(task)
+
+
+def _uploaded_weights(tr):
+    return next(v for k, v in tr.uploaded.items() if k.endswith("/run_configs/r.json"))["ma_2d"]["weights"]
+
+
+def test_checkpoint_only_on_this_machine_is_copied_and_the_run_names_the_copy(tmp_path, capsys):
+    ckpt = tmp_path / "commercial.ckpt"
+    ckpt.write_text("w")
+    prof = _mapped_profile()
+    tr = _CkptTransport(missing={str(ckpt)})
+    remote_mod.submit_remote(prof, _ckpt_run(tmp_path, str(ckpt)), out_tag="r", transport=tr,
+                             local_repo=str(tmp_path))
+    (local, remote), = tr.copies
+    assert local == str(ckpt)
+    assert remote.startswith(prof.resolved_repo_dir() + "/data/weights/ma_2d/custom/")
+    assert remote.endswith("/commercial.ckpt")
+    assert _uploaded_weights(tr) == remote
+    assert "MammaNet checkpoint: copied to" in capsys.readouterr().out
+    # the next submit finds the same file there: rsync transfers nothing
+    tr2 = _CkptTransport(missing={str(ckpt)}, sent=False)
+    remote_mod.submit_remote(prof, _ckpt_run(tmp_path, str(ckpt)), out_tag="r", transport=tr2,
+                             local_repo=str(tmp_path))
+    assert _uploaded_weights(tr2) == remote
+    assert "MammaNet checkpoint: already on" in capsys.readouterr().out
+
+
+def test_checkpoint_copy_with_real_rsync_transfers_once(tmp_path, capsys):
+    """LocalTransport plays the cluster: the first call copies, the second finds it there."""
+    ckpt = tmp_path / "here" / "commercial.ckpt"
+    ckpt.parent.mkdir()
+    ckpt.write_bytes(b"w" * 4096)
+    prof = profile_mod.ClusterProfile(
+        name="p", host="h", workspace_root=str(tmp_path / "ws"),
+        path_map=[{"cluster": str(tmp_path / "not_mounted"), "local": str(tmp_path / "here")}])
+    cfg = {"ma_2d": {"enabled": True, "weights": str(ckpt)}}
+    remote = remote_mod._stage_checkpoint(LocalTransport(), prof, cfg)
+    assert os.path.getsize(remote) == 4096 and "copied to" in capsys.readouterr().out
+    assert remote_mod._stage_checkpoint(LocalTransport(), prof, cfg) == remote
+    assert "already on" in capsys.readouterr().out
+
+
+def test_checkpoint_the_cluster_sees_is_used_where_it_is(tmp_path):
+    tr = _CkptTransport()                                   # the cluster has every path
+    remote_mod.submit_remote(_mapped_profile(), _ckpt_run(tmp_path, "/Volumes/cluster/w/c.ckpt"),
+                             out_tag="r", transport=tr, local_repo=str(tmp_path))
+    assert tr.copies == []
+    assert _uploaded_weights(tr) == _mapped_profile().to_cluster("/Volumes/cluster/w/c.ckpt")
+
+
+def test_repo_relative_checkpoint_is_left_to_the_model_file_sync(tmp_path):
+    tr = _CkptTransport()
+    remote_mod.submit_remote(_mapped_profile(), _ckpt_run(tmp_path, "data/weights/ma_2d/m.ckpt"),
+                             out_tag="r", transport=tr, local_repo=str(tmp_path))
+    assert tr.copies == [] and _uploaded_weights(tr) == "data/weights/ma_2d/m.ckpt"
+
+
+def test_checkpoint_found_nowhere_stops_the_submit(tmp_path):
+    tr = _CkptTransport(missing={"/nowhere/c.ckpt"})
+    with pytest.raises(RuntimeError, match="cannot see the MammaNet checkpoint /nowhere/c.ckpt"):
+        remote_mod.submit_remote(_mapped_profile(), _ckpt_run(tmp_path, "/nowhere/c.ckpt"),
+                                 out_tag="r", transport=tr, local_repo=str(tmp_path))
+    assert not any(kind == "script" for kind, _ in tr.calls)   # nothing was submitted
 
 
 # --------------------------------------------------------------------------- #
