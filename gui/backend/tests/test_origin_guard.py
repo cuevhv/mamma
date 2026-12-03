@@ -4,43 +4,17 @@ Another site (or an opaque-origin page such as a sandboxed output HTML) must
 not be able to drive the API through the user's browser, while the UI's own
 origin and the Vite dev proxy keep working.
 """
-import importlib
-import os
-import sys
-from pathlib import Path
-
 import pytest
-
-_BACKEND = Path(__file__).resolve().parents[1]  # gui/backend
 
 
 @pytest.fixture(scope="module")
-def gui(tmp_path_factory):
-    tmp = tmp_path_factory.mktemp("gui")
-    env = {
-        "MAMMA_DATA_DIR": str(tmp),
-        "MAMMA_DB_PATH": str(tmp / "db.sqlite"),
-        "MAMMA_INTERFACE_DIR": str(tmp / "interface"),
-        "MAMMA_DEBUG": "1",  # reloader-parent branch: no queue coordinator thread
-        "MAMMA_ALLOWED_ORIGINS": "https://mamma.lab.example/",
-    }
-    saved = {k: os.environ.get(k) for k in (*env, "WERKZEUG_RUN_MAIN")}
-    os.environ.update(env)
-    os.environ.pop("WERKZEUG_RUN_MAIN", None)
-    sys.path.insert(0, str(_BACKEND))
-    try:
-        mod = importlib.import_module("app")
-    finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+def gui(app_module, tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("guard")
     secret = tmp / "secret.txt"
     secret.write_text("secret")
     html = tmp / "report.html"
     html.write_text("<script>fetch('/api/files/content?path=/etc/hostname')</script>")
-    return mod.app.test_client(), secret, html
+    return app_module.app.test_client(), secret, html
 
 
 @pytest.mark.parametrize("origin", ["https://evil.example", "null", "file://"])

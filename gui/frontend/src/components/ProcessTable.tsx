@@ -43,6 +43,8 @@ export interface ProcessRow {
   /** What a cluster submit in progress last reported; shown as a line under
    *  the task while its steps still wait. */
   submitNote?: string;
+  /** Why the task's runner failed before any step ran; shown on the same line. */
+  startError?: string | null;
   createdAt?: string;
   /** Actual frame / camera counts for this (task, sequence), written on the
    *  ma_cap row once that step finishes. Null until ma_cap completes, for
@@ -532,7 +534,7 @@ export function ProcessTable({ rows, steps, onCellClick, selected, onBrowseOutpu
                 // Stop/Restart enabled state on the group-start row (this single
                 // row's status would be wrong, e.g. seq A done while B runs).
                 const taskStatus = taskStatusById.get(row.taskId) ?? status;
-                const showNote = isGroupStart && !!row.submitNote;
+                const showNote = isGroupStart && !!(row.startError || row.submitNote);
                 return (
                   <Fragment key={rowKey}>
                   <tr className={`group ${showNote ? '' : 'border-b border-border-subtle/60'} ${stripeBg} hover:bg-surface-3/40 transition-colors ${isGroupStart && idx > 0 ? 'border-t border-border' : ''}`}>
@@ -740,10 +742,17 @@ export function ProcessTable({ rows, steps, onCellClick, selected, onBrowseOutpu
                     <tr className={`border-b border-border-subtle/60 ${stripeBg}`}>
                       <td />
                       <td colSpan={99} className="px-4 pb-2.5">
-                        <div className="-mt-1.5 flex items-center gap-2 text-[12px] text-foreground-muted">
-                          <span className="inline-block w-1.5 h-1.5 rounded-full bg-status-pending animate-pulse" />
-                          Cluster submit: {row.submitNote}
-                        </div>
+                        {row.startError ? (
+                          <div className="-mt-1.5 flex items-start gap-2 text-[12px] text-status-failed">
+                            <span className="mt-1.5 inline-block w-1.5 h-1.5 flex-shrink-0 rounded-full bg-status-failed" />
+                            <span className="break-words min-w-0">{row.startError}</span>
+                          </div>
+                        ) : (
+                          <div className="-mt-1.5 flex items-center gap-2 text-[12px] text-foreground-muted">
+                            <span className="inline-block w-1.5 h-1.5 rounded-full bg-status-pending animate-pulse" />
+                            Cluster submit: {row.submitNote}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   )}
@@ -909,6 +918,7 @@ export function buildProcessRows<T extends {
   presetPath?: string | null;
   queuePosition?: number;
   submitNote?: string;
+  startError?: string | null;
   createdAt?: string;
   processType: string;
   processId: string;
@@ -935,6 +945,7 @@ export function buildProcessRows<T extends {
         presetPath: r.presetPath ?? null,
         queuePosition: r.queuePosition,
         submitNote: r.submitNote,
+        startError: r.startError,
         createdAt: r.createdAt,
         numFrames: r.numFrames ?? null,
         numCameras: r.numCameras ?? null,

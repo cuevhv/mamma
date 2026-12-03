@@ -487,6 +487,7 @@ class TaskQueue:
                 # 'Queued' state forever.
                 try:
                     db.cancel_queued_task(task_id)
+                    db.set_task_start_error(task_id, f"Could not start the task: {e}")
                 except Exception:
                     pass
                 continue
@@ -507,9 +508,10 @@ class TaskQueue:
         in DB just before launch so the runner's status-sink takes over
         cleanly. When ``cluster_profile`` is set the runner submits +
         tracks a remote DAG (runner_main's --cluster-profile mode)."""
-        runner_log = os.path.join(jobs_log_dir, LOCAL_USER, str(task_id), "runner.log")
+        runner_log = _runner_log_path(task_id, jobs_log_dir, bool(cluster_profile))
         os.makedirs(os.path.dirname(runner_log), exist_ok=True)
         log_fp = open(runner_log, "ab", buffering=0)
+        db.set_task_start_error(task_id, None)
         # Flip Queued -> Waiting BEFORE the Popen so the runner can
         # immediately mark its first step Running without racing the
         # transition.
@@ -543,6 +545,17 @@ class TaskQueue:
             self._running.pop(task_id, None)
             self._cond.notify_all()
         print(f"---> Runner exited for task_id={task_id} (rc={proc.returncode})")
+
+
+def _runner_log_path(task_id, jobs_log_dir: str, is_cluster: bool) -> str:
+    """Where a task's runner writes its own output.
+
+    A cluster task's log folder is on the cluster's storage, which this
+    machine may not see, so its runner log stays on this machine.
+    """
+    if is_cluster:
+        return str(_DEFAULT_DATA_DIR / "logs" / "cluster_tasks" / str(task_id) / "runner.log")
+    return os.path.join(jobs_log_dir, LOCAL_USER, str(task_id), "runner.log")
 
 
 _task_queue = TaskQueue()
@@ -1924,23 +1937,27 @@ def start_task():
     _ovg = (task_overrides.get("global") or {}) if isinstance(task_overrides, dict) else {}
     is_cluster = cluster_profile is not None
 
-    # Cluster runs anchor out_dir/jobs_log_dir at the profile's workspace
-    # NAME in the frozen config itself (not just in the uploaded copy): the
-    # workspace path is written as the cluster nodes see it, and when that
-    # storage is also mounted locally (the recommended setup) the very same
-    # paths let the Results/File explorers read cluster outputs directly.
+    # Cluster runs anchor out_dir/jobs_log_dir at the profile's workspace in
+    # the frozen config itself (not just in the uploaded copy). This machine
+    # keeps them as it sees that storage (the profile's path_map; the same
+    # path when there is none), so the Results/File explorers read cluster
+    # outputs directly. The submit writes them as the cluster sees them.
     cluster_ws = ""
+    _to_local = str
     if is_cluster:
         try:
             from inference.cluster.profile import load_profile as _load_profile
-            cluster_ws = (_load_profile(cluster_profile).workspace_root or "").rstrip("/")
+            _prof = _load_profile(cluster_profile)
+            cluster_ws = (_prof.workspace_root or "").rstrip("/")
+            _to_local = _prof.to_local
         except Exception as e:  # noqa: BLE001 — missing/corrupt profile file
             return jsonify({"error": f"Cluster profile {cluster_profile!r}: {e}"}), 400
         if not cluster_ws:
             return jsonify({"error": f"Cluster profile {cluster_profile!r} "
                                      "has no workspace_root set"}), 400
 
-    # Cluster output root: an ABSOLUTE user-chosen dir is honored verbatim
+    # Cluster output root: an ABSOLUTE user-chosen dir is honored, written as
+    # this machine or as the cluster sees it
     # (it must be writable by the cluster nodes, e.g. a shared group dir);
     # empty/relative choices (subdirs of this host's default tree, which the
     # cluster cannot see) fall back to the profile workspace. An explicit
@@ -1948,7 +1965,7 @@ def start_task():
     _raw_out = (data.get("outputDir") or "").strip()
     cluster_out = ""
     if is_cluster:
-        cluster_out = _raw_out if os.path.isabs(_raw_out) else f"{cluster_ws}/output"
+        cluster_out = _to_local(_raw_out if os.path.isabs(_raw_out) else f"{cluster_ws}/output")
 
     try:
         processes = [ProcessType[p] for p in processes]
@@ -2025,7 +2042,7 @@ def start_task():
             # Logs live beside the outputs in the workspace (matches the
             # pre-upload rewrite in runner_main, so the frozen config and
             # the uploaded config agree on every path).
-            _g["jobs_log_dir"] = f"{cluster_ws}/logs"
+            _g["jobs_log_dir"] = _to_local(f"{cluster_ws}/logs")
 
         # An effective global Engine choice (override, else the value saved
         # in the preset) overrides the preset's per-step engines, so "run
@@ -2113,13 +2130,8 @@ def _submit_note(task: dict) -> str | None:
     statuses = {p["status"] for p in procs}
     if "Waiting" not in statuses or statuses & {"Queued", "Running"}:
         return None
-    out_file = next((p["outFile"] for p in procs if p["outFile"]), "")
-    if not out_file:
-        return None
     from inference.cluster.remote import submit_progress
-    # <jobs_log_dir>/<user>/<task>/<step>/<seq>.out sits two levels below runner.log
-    task_log_dir = os.path.dirname(os.path.dirname(out_file))
-    return submit_progress(os.path.join(task_log_dir, "runner.log"))
+    return submit_progress(_runner_log_path(task["taskId"], "", True))
 
 
 @app.route("/api/tasks/history", methods=["GET"])
@@ -3261,6 +3273,8 @@ def sync_audit():
                     load_config_file(t["taskJsonPath"]), output_root)
         except (OSError, ValueError):
             pass
+        if not os.path.isdir(task_root) and db.get_task_backend(t["taskId"])[0] == "cluster":
+            continue  # on the cluster's storage, which this machine does not see
         if not _pipeline_sync.task_outputs_exist(task_root, t.get("outputId") or "", steps):
             db_only.append({
                 "taskId": t["taskId"],
@@ -3343,7 +3357,10 @@ def sync_import_task():
         except (OSError, ValueError) as e:
             return jsonify({"error": f"Failed to parse capture.json: {e}"}), 400
 
-        output_root = _pipeline_sync.resolve_output_root(task_content, _audit_output_root())
+        from inference.cluster.profile import to_local_any
+        # A config written on the cluster names the folder as the cluster sees it.
+        output_root = to_local_any(
+            _pipeline_sync.resolve_output_root(task_content, _audit_output_root()))
         output_id = (data.get("outputId") or "").strip() or g.get("output_id") or g.get("out_tag")
         if not output_id:
             return jsonify({"error": "Could not determine output_id; pass it in the body."}), 400
@@ -3628,6 +3645,19 @@ def _explain_missing_log(file_path):
     output_path = proc.get("output_path") or ""
     task_id = proc.get("task_id")
     status = proc.get("status") or ""
+
+    if (output_path and not os.path.isdir(output_path)
+            and db.get_task_backend(task_id)[0] == "cluster"):
+        body = (
+            f"# This log is on the cluster's storage, which this machine does\n"
+            f"# not see at:\n"
+            f"#   {file_path}\n"
+            f"#\n"
+            f"# Mount that storage on this machine. If it is mounted under\n"
+            f"# another path, add the folder pair to the cluster profile\n"
+            f"# (Shared folders); tasks submitted after that open here.\n"
+        )
+        return body, "not-reachable"
 
     dataset = ""
     tjp = proc.get("task_json_path") or ""

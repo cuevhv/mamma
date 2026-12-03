@@ -293,6 +293,21 @@ def submit_remote(
             print("[cluster] model files: nothing to copy", flush=True)
 
     tr.mkdirs(posixpath.dirname(remote_task))
+    # The task and capture files name paths as this machine sees them.
+    capture, capture_changed = _cluster_capture(task_cfg, profile, local_repo)
+    task_cfg = _map_strings(task_cfg, profile.to_cluster)
+    if capture_changed:
+        remote_capture = posixpath.join(ws, "run_configs", f"{log_tag}.capture.json")
+        _put_json(tr, capture, remote_capture)
+        task_cfg["global"]["capture_json"] = remote_capture
+    if not dry_run:
+        unseen = _unseen_inputs(tr, profile, task_cfg, capture)
+        if unseen:
+            raise RuntimeError(
+                f"the cluster cannot see {', '.join(unseen)}. Footage and "
+                "calibration must be on storage the cluster reads. If this "
+                "machine mounts that storage under another path, add the "
+                "folder pair to the cluster profile (Shared folders).")
     baked = _bake_task_config(task_cfg, profile)
     try:
         tr.put(baked, remote_task)
@@ -375,6 +390,84 @@ def _hf_sources(task_cfg: dict) -> List[HFHubSource]:
     from ..steps.ma_masks import hf_sources
     flags = [t for f in step.get("flags") or [] for t in shlex.split(str(f))]
     return hf_sources(flags)
+
+
+def _map_strings(node, fn):
+    """``node`` with ``fn`` applied to every string value; keys stay."""
+    if isinstance(node, dict):
+        return {k: _map_strings(v, fn) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_map_strings(v, fn) for v in node]
+    return fn(node) if isinstance(node, str) else node
+
+
+_CAPTURE_PATH_KEYS = ("capture_root", "ioi_root", "calib")
+
+
+def _cluster_capture(task_cfg: dict, profile: ClusterProfile,
+                     local_repo: Optional[str] = None):
+    """The run's capture file as the cluster reads it: ``(capture, changed)``.
+
+    Paths under a ``path_map`` folder are written as the cluster sees them and
+    the relative ones are anchored to where the cluster finds the file.
+    ``changed`` tells that the cluster needs this copy: the one the code sync
+    delivers names paths the cluster cannot open. ``(None, False)`` when this
+    machine cannot read the file.
+    """
+    capture_json = (task_cfg.get("global") or {}).get("capture_json") or ""
+    in_repo = not os.path.isabs(capture_json)
+    local = os.path.join(local_repo or str(repo_root()), capture_json) if in_repo else capture_json
+    try:
+        with open(local, "r", encoding="utf-8") as f:
+            original = json.load(f)
+    except (OSError, ValueError):
+        return None, False
+    if not isinstance(original, dict):
+        return None, False
+    capture = _map_strings(original, profile.to_cluster)
+    changed = capture != original
+    home = posixpath.dirname(posixpath.join(profile.resolved_repo_dir(), capture_json)
+                             if in_repo else profile.to_cluster(capture_json))
+    for key in _CAPTURE_PATH_KEYS:
+        value = capture.get(key)
+        if isinstance(value, str) and value and not posixpath.isabs(value):
+            capture[key] = posixpath.normpath(posixpath.join(home, value))
+    return capture, changed
+
+
+def _unseen_inputs(tr: Transport, profile: ClusterProfile, cfg: dict,
+                   capture: Optional[dict]) -> List[str]:
+    """Footage and calibration of the run that the cluster cannot see.
+
+    ``cfg`` and ``capture`` hold paths as the cluster reads them. Checked only
+    when the run starts at ma_cap, the step that opens them.
+    """
+    ma_cap = cfg.get("ma_cap") or {}
+    if not ma_cap.get("enabled"):
+        return []
+    capture = capture or {}
+    footage = (ma_cap.get("videos_dir") or ma_cap.get("images_root_dir")
+               or capture.get("capture_root") or capture.get("ioi_root"))
+    calibration = ma_cap.get("calibration") or capture.get("calib")
+    unseen = []
+    for what, path in (("the footage folder", footage), ("the calibration file", calibration)):
+        if not isinstance(path, str) or not path or path[0] in "~$":
+            continue
+        path = path.split("{", 1)[0].rstrip("/")  # up to a {seq_name} placeholder
+        path = posixpath.join(profile.resolved_repo_dir(), path)  # repo-relative ones
+        if not tr.exists(path):
+            unseen.append(f"{what} {path}")
+    return unseen
+
+
+def _put_json(tr: Transport, data: dict, remote_path: str) -> None:
+    fd, local = tempfile.mkstemp(prefix="mamma_upload_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        tr.put(local, remote_path)
+    finally:
+        os.remove(local)
 
 
 def _bake_task_config(cfg: dict, profile: ClusterProfile) -> str:

@@ -10,8 +10,9 @@ setup (agent / ``~/.ssh/config`` / keys).
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import yaml
 
@@ -80,9 +81,22 @@ class ClusterProfile:
     # The special entry "default" applies to every step before its own entry
     # (the GUI's "Max parallel jobs" field writes default.max_jobs here).
     resources: Dict[str, dict] = field(default_factory=dict)
+    # Folders this machine and the cluster both see, but under different
+    # paths, e.g. [{"cluster": "/is/cluster", "local": "/Volumes/cluster"}].
+    # Empty: a shared folder has the same path on both sides.
+    path_map: List[Dict[str, str]] = field(default_factory=list)
 
     def resolved_repo_dir(self) -> str:
         return self.repo_dir or f"{self.workspace_root.rstrip('/')}/repo"
+
+    def to_cluster(self, text: str) -> str:
+        """``text`` with the paths this machine sees under a ``path_map``
+        folder written as the cluster sees them."""
+        return _swap_roots(text, [(p["local"], p["cluster"]) for p in self.path_map])
+
+    def to_local(self, text: str) -> str:
+        """The reverse of :meth:`to_cluster`."""
+        return _swap_roots(text, [(p["cluster"], p["local"]) for p in self.path_map])
 
     def execution_env(self) -> tuple:
         """``(engine, location)`` for running steps on this cluster, or a
@@ -109,7 +123,11 @@ class ClusterProfile:
 
     # --- persistence ------------------------------------------------------
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        if not d["path_map"]:
+            # Versions without this field reject a profile file that has it.
+            del d["path_map"]
+        return d
 
     def save(self, path: Optional[str] = None) -> str:
         path = path or os.path.join(clusters_dir(), f"{self.name}.yaml")
@@ -117,6 +135,35 @@ class ClusterProfile:
         with open(path, "w", encoding="utf-8") as f:
             yaml.safe_dump(self.to_dict(), f, sort_keys=False)
         return path
+
+
+def _swap_roots(text: str, pairs: Sequence[Tuple[str, str]]) -> str:
+    """Replace each ``src`` folder that starts a path in ``text`` by its ``dst``.
+
+    ``text`` may be a path or hold several (a flag string, an ``a:b`` bind
+    entry). A folder matches only as a whole path prefix, so ``/is/cluster2``
+    is not under ``/is/cluster``. One pass, the longest folder first.
+    """
+    table = {src.rstrip("/"): dst.rstrip("/") for src, dst in pairs}
+    table.pop("", None)
+    if not table or not text:
+        return text
+    roots = "|".join(re.escape(r) for r in sorted(table, key=len, reverse=True))
+    return re.sub(rf"(?<![\w./~-])({roots})(?=/|$|[^\w.~-])",
+                  lambda m: table[m.group(1)], text)
+
+
+def _check_path_map(path_map) -> None:
+    if not isinstance(path_map, list):
+        raise ValueError("path_map must be a list of {cluster, local} entries")
+    for entry in path_map:
+        if not isinstance(entry, dict) or set(entry) != {"cluster", "local"}:
+            raise ValueError("each path_map entry needs exactly 'cluster' and 'local'")
+        for side in ("cluster", "local"):
+            value = entry[side]
+            if not isinstance(value, str) or not value.startswith("/") or not value.strip("/"):
+                raise ValueError(f"path_map {side} folder must be an absolute path, "
+                                 f"got {value!r}")
 
 
 def _known_fields() -> set:
@@ -130,6 +177,7 @@ def from_dict(d: dict) -> ClusterProfile:
         raise ValueError(f"unknown profile field(s): {sorted(unknown)}")
     if "name" not in d or "host" not in d:
         raise ValueError("profile requires at least 'name' and 'host'")
+    _check_path_map(d.get("path_map", []))
     return ClusterProfile(**d)
 
 
@@ -146,6 +194,20 @@ def load_profile(name_or_path: str) -> ClusterProfile:
     with open(path, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     return from_dict(data)
+
+
+def to_local_any(path: str) -> str:
+    """``path`` as this machine sees it, by the first saved profile whose
+    ``path_map`` covers it. For a path of unknown origin, such as an
+    imported run's output folder."""
+    for name in list_profiles():
+        try:
+            local = load_profile(name).to_local(path)
+        except (OSError, ValueError, TypeError, yaml.YAMLError):
+            continue  # one unreadable profile must not hide the others
+        if local != path:
+            return local
+    return path
 
 
 def list_profiles() -> List[str]:

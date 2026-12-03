@@ -125,6 +125,9 @@ def initialize_database():
             cur.execute("ALTER TABLE tasks ADD COLUMN backend TEXT DEFAULT 'local'")
         if "cluster_profile" not in existing_cols:
             cur.execute("ALTER TABLE tasks ADD COLUMN cluster_profile TEXT")
+        # Why the task's runner failed before any step ran; NULL otherwise.
+        if "start_error" not in existing_cols:
+            cur.execute("ALTER TABLE tasks ADD COLUMN start_error TEXT")
         # Key-value settings store. Holds runtime knobs that survive
         # Flask restarts — currently just the task-queue concurrency
         # limit (default 1). Add new keys by writing them; consumers
@@ -587,6 +590,14 @@ def set_task_backend(task_id, backend, cluster_profile=None):
             "UPDATE tasks SET backend = ?, cluster_profile = ? WHERE task_id = ?",
             (backend, cluster_profile, task_id),
         )
+        conn.commit()
+
+
+def set_task_start_error(task_id, message):
+    """Record why a task could not start; ``None`` clears it."""
+    with create_connection() as conn:
+        conn.cursor().execute(
+            "UPDATE tasks SET start_error = ? WHERE task_id = ?", (message, task_id))
         conn.commit()
 
 
@@ -1554,7 +1565,7 @@ def get_all_tasks_with_processes():
                       p.created_at, p.started_at, p.ended_at, p.cluster_job_id, p.sif_file,
                       p.out_file, p.err_file, p.num_frames, p.num_cameras,
                       t.username, t.created_at AS task_created_at, t.preset_path,
-                      t.output_path, t.output_id
+                      t.output_path, t.output_id, t.start_error
                FROM processes p
                JOIN tasks t ON p.task_id = t.task_id
                JOIN captures c ON t.capture_id = c.capture_id
@@ -1572,6 +1583,7 @@ def get_all_tasks_with_processes():
                     "presetPath": r["preset_path"],
                     "outputPath": r["output_path"],
                     "outputId": r["output_id"],
+                    "startError": r["start_error"],
                     "username": r["username"],
                     "createdAt": _iso_utc(r["task_created_at"]),
                     "sequences": {},

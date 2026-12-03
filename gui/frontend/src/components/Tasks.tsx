@@ -43,6 +43,8 @@ interface HistoryTask {
   /** What a cluster submit in progress last reported (copying code or model
    *  files). Present only while the task's steps still wait. */
   submitNote?: string;
+  /** Why the task's runner failed before any step ran. */
+  startError?: string | null;
   username: string;
   createdAt: string;
   sequences: HistorySequence[];
@@ -161,6 +163,7 @@ export function Tasks({ onSubmitted, onBrowseOutputs, initialSubView }: Props) {
       presetPath?: string | null;
       queuePosition?: number;
       submitNote?: string;
+      startError?: string | null;
       createdAt?: string;
       processType: string; processId: string; status: string;
       pid?: string | null; outFile?: string | null; errFile?: string | null;
@@ -178,6 +181,7 @@ export function Tasks({ onSubmitted, onBrowseOutputs, initialSubView }: Props) {
             presetPath: run.presetPath ?? null,
             queuePosition: run.queuePosition,
             submitNote: run.submitNote,
+            startError: run.startError,
             createdAt: run.createdAt,
             processType: p.processType,
             processId: p.processId,

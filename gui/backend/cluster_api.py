@@ -9,6 +9,7 @@ Registered in ``app.py`` via ``app.register_blueprint(cluster_bp)``.
 """
 from __future__ import annotations
 
+import os
 import shlex
 
 from flask import Blueprint, jsonify, request
@@ -76,7 +77,8 @@ def upsert_cluster():
     alias = {"workspaceRoot": "workspace_root", "repoDir": "repo_dir",
              "bidPrice": "bid_price", "sshOpts": "ssh_opts",
              "syncExcludes": "sync_excludes", "sifPath": "sif_path",
-             "condaEnv": "conda_env", "dockerImage": "docker_image"}
+             "condaEnv": "conda_env", "dockerImage": "docker_image",
+             "pathMap": "path_map"}
     norm = {alias.get(k, k): v for k, v in data.items()}
     try:
         prof = profile_mod.from_dict(norm)
@@ -88,7 +90,6 @@ def upsert_cluster():
 
 @cluster_bp.route("/api/clusters/<name>", methods=["DELETE"])
 def delete_cluster(name):
-    import os
     path = os.path.join(profile_mod.clusters_dir(), f"{name}.yaml")
     if not os.path.exists(path):
         return jsonify({"error": f"profile {name!r} not found"}), 404
@@ -121,6 +122,28 @@ def cluster_connection(name):
         "connected": False, "method": None,
         "connectCommand": f"python -m inference cluster connect {shlex.quote(name)}",
     })
+
+
+def _shared_folder_check(tr, pair: dict) -> dict:
+    """Whether a ``path_map`` pair names one folder: what the cluster lists
+    in it must be on this machine too."""
+    cluster, local = pair["cluster"], pair["local"]
+    label = f"shared folder {local}"
+    if not os.path.isdir(local):
+        return {"label": label, "ok": False, "detail": "not a folder on this machine"}
+    listing = tr.run(["ls", "-1A", cluster])
+    if not listing.ok:
+        return {"label": label, "ok": False,
+                "detail": f"the cluster cannot list {cluster}"}
+    names = [n for n in listing.stdout.splitlines() if n][:50]
+    absent = [n for n in names if not os.path.lexists(os.path.join(local, n))]
+    if absent:
+        return {"label": label, "ok": False,
+                "detail": f"{cluster} on the cluster holds {absent[0]!r}, which is "
+                          "not here: not the same folder?"}
+    return {"label": label, "ok": True,
+            "detail": f"same content as {cluster} on the cluster" if names
+                      else f"{cluster} is empty on the cluster, nothing to compare"}
 
 
 @cluster_bp.route("/api/clusters/<name>/test", methods=["POST"])
@@ -158,6 +181,9 @@ def test_cluster(name):
     else:
         checks.append({"label": "workspace writable", "ok": False,
                        "detail": "workspace_root not set"})
+
+    for pair in prof.path_map:
+        checks.append(_shared_folder_check(tr, pair))
 
     # Execution environment: required, and checkable from the login node.
     eng, loc = prof.execution_env()

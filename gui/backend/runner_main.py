@@ -37,6 +37,7 @@ from inference.env import bootstrap_env  # noqa: E402
 bootstrap_env()
 
 from inference.runner import run_dag, run_step  # noqa: E402
+import db  # noqa: E402
 from sinks import SqliteSink  # noqa: E402
 
 
@@ -59,6 +60,20 @@ def _parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def _submit_failed(task_id: int, error: Exception) -> int:
+    """Record why a cluster submit failed and fail the steps still waiting:
+    no job will ever report on them."""
+    import traceback
+    traceback.print_exception(type(error), error, error.__traceback__)
+    reason = " ".join(str(error).split())[:600]
+    print(f"[cluster] submit failed: {reason}", flush=True)
+    for row in db.get_processes_for_task(task_id):
+        if row["status"] in ("Waiting", "Queued"):
+            db.set_process_status(row["process_id"], "Failed")
+    db.set_task_start_error(task_id, f"Cluster submit failed: {reason}")
+    return 1
+
+
 def _run_cluster(args, sink) -> int:
     """Submit the run to a remote cluster and reconcile its status into the DB.
 
@@ -75,7 +90,10 @@ def _run_cluster(args, sink) -> int:
     from inference.cluster import remote as remote_mod
     from inference.cluster.monitor import ClusterMonitor
 
-    prof = profile_mod.load_profile(args.cluster_profile)
+    try:
+        prof = profile_mod.load_profile(args.cluster_profile)
+    except Exception as e:  # noqa: BLE001 — a missing or unreadable profile file
+        return _submit_failed(args.task_id, e)
     print(f"[cluster] submitting task {args.task_id} to profile "
           f"'{prof.name}' ({prof.username}@{prof.host})", flush=True)
 
@@ -108,10 +126,13 @@ def _run_cluster(args, sink) -> int:
             with os.fdopen(_fd, "w") as _f:
                 json.dump(_cfg, _f, indent=2)
 
-    handle = remote_mod.submit_remote(
-        prof, task_path,
-        out_tag=str(args.out_tag), log_tag=str(args.log_tag),
-    )
+    try:
+        handle = remote_mod.submit_remote(
+            prof, task_path,
+            out_tag=str(args.out_tag), log_tag=str(args.log_tag),
+        )
+    except Exception as e:  # noqa: BLE001 — whatever failed, nothing was submitted
+        return _submit_failed(args.task_id, e)
     print(f"[cluster] DAG {handle.dag_cluster_id}, {len(handle.node_to_seq)} nodes, "
           f"status log {handle.status_jsonl}", flush=True)
 

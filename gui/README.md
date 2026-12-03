@@ -153,7 +153,9 @@ In step 2, set the engine to **cluster (HTCondor, over SSH)** and pick or
 add a cluster profile. The run is then submitted as HTCondor jobs, the
 steps use the environment of the profile, and the outputs are written to
 the profile's workspace on the cluster. The footage and the calibration
-must be on a path the cluster can read. Setup and details:
+must be on storage the cluster can read; a submit checks this first. If
+this machine mounts that storage under another path than the cluster
+uses, set **Shared folders** in the profile. Setup and details:
 [`docs/CLUSTER.md`](../docs/CLUSTER.md).
 
 ## Pipeline
@@ -276,8 +278,12 @@ override.
   `<step>/<sequence>.out|.err` per step. With the shipped presets
   (`jobs_log_dir: output/logs/jobs`, resolved from `gui/backend/`) that is
   `gui/backend/output/logs/jobs/<user>/<task_id>/`.
+  The `runner.log` of a cluster task is in
+  `gui/var/logs/cluster_tasks/<task_id>/`; its step logs are in the
+  profile's workspace.
 - **A task stays "Waiting"**: its runner failed to start or crashed. Read
-  `runner.log` (see above).
+  `runner.log` (see above). A cluster submit that fails shows its reason
+  on the task row.
 - **A step turns "Failed"**: its process exited with an error. Read the
   step's `.err`.
 - **A step fails with `No module named ...` in the GUI-only environment**:

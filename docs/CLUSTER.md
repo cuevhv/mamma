@@ -26,9 +26,10 @@ small Python environment for the GUI is enough, next to `ssh` and `rsync`.
    cluster, together with the Hugging Face models the run needs.
 4. **Cluster profile:** New Task, Global section, Engine: *cluster (HTCondor, over SSH)*, add a
    profile and press *Save & test*. [Requirements](#requirements) lists what the cluster must offer.
-5. **Capture:** create it from footage and calibration paths that exist on the cluster. The GUI
-   reads the footage folder to list the sequences, so the folder must be visible on your machine at
-   the same path, for example with the cluster filesystem mounted.
+5. **Capture:** create it from footage and calibration that are on the cluster's storage. The GUI
+   reads the footage folder to list the sequences, so the folder must be visible on your machine,
+   for example with the cluster filesystem mounted. If your machine mounts it under another path
+   than the cluster uses, see [Storage mounted under a different path](#storage-mounted-under-a-different-path).
 6. **Submit:** start the task with the profile as the engine and follow it on the Tasks board.
 
 This environment drives runs but cannot execute pipeline steps: those need the full pipeline
@@ -64,7 +65,8 @@ package, for example `No module named 'loguru'`.
   to your home folder on the cluster. A model that is on neither side is downloaded to your machine
   first; SAM 3 needs approved access and `hf auth login` for that. `--no-sync` skips all copies.
 - **Footage on the cluster.** Footage, calibration and the rest of `data/` and `output/` are never
-  copied. Point the capture at footage and calibration paths that exist on the cluster.
+  copied. Point the capture at footage and calibration paths that exist on the cluster. A submit
+  checks this first and stops, naming the path, when the cluster does not see them.
 - **`python3` on the login node**, for MAMMA's small job wrapper (standard library only).
 
 ## Set up a cluster profile
@@ -95,11 +97,38 @@ resources:
     min_cuda_memory: 45000
 ```
 
+## Storage mounted under a different path
+
+Your machine may mount the cluster's storage under another path than the cluster uses: the cluster
+sees `/shared/...`, your laptop sees `/Volumes/shared/...`. Tell the profile which folders are the
+same one:
+
+- **GUI:** in the cluster profile, *Shared folders*: the folder as the cluster sees it, and the
+  same folder as this machine sees it. *Save & test* checks that both show the same content.
+- **Profile file** (`~/.config/mamma/clusters/<name>.yaml`):
+
+```yaml
+path_map:
+  - cluster: /shared
+    local: /Volumes/shared
+```
+
+On your machine you then use the local path everywhere: for a capture's footage and calibration,
+and for an output folder. A submit writes these paths as the cluster sees them into what it
+uploads. A cluster run's outputs and logs are stored under the local path, so they open in the GUI
+as usual. The profile's workspace stays written as the cluster sees it.
+
+- Runs submitted before the folders were added keep the paths they were stored with.
+- A profile with shared folders is not read by MAMMA versions older than this feature.
+- Re-running later steps of a cluster run on your machine, or the reverse, still needs the same
+  path on both sides: the first step's results store the footage path of the side that ran it.
+
 ## Submit and follow a run
 
 - **GUI:** choose the profile as the engine and start the task. The Tasks board shows each step and
   sequence as the cluster runs it; logs and outputs open from the GUI when the workspace is also
-  mounted locally.
+  mounted locally. While the submit copies code and model files, the task row says so; if the
+  submit fails, the row shows the reason.
 - **CLI:**
 
 ```bash

@@ -44,6 +44,9 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
   const [host, setHost] = useState(initial?.host ?? '');
   const [username, setUsername] = useState(initial?.username ?? '');
   const [workspaceRoot, setWorkspaceRoot] = useState(initial?.workspace_root ?? '');
+  // Folders this machine and the cluster both see, under different paths.
+  const [pathMap, setPathMap] = useState<{ cluster: string; local: string }[]>(
+    initial?.path_map ?? []);
   const [python, setPython] = useState(initial?.python ?? '');
   const [engine, setEngine] = useState<'apptainer' | 'conda' | 'docker'>(
     (initial?.engine as any) || 'apptainer');
@@ -117,6 +120,13 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
         : 'Environment: the docker image is required');
       return false;
     }
+    const pairs = pathMap
+      .map(p => ({ cluster: p.cluster.trim(), local: p.local.trim() }))
+      .filter(p => p.cluster || p.local);
+    if (pairs.some(p => !p.cluster || !p.local)) {
+      toast.error('Shared folders: give both paths of a folder, or remove the row');
+      return false;
+    }
     const res = await fetch('/api/clusters', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -129,6 +139,7 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
         host: host.trim(),
         username: username.trim(),
         workspaceRoot: workspaceRoot.trim(),
+        pathMap: pairs,
         python: python.trim(),          // empty = auto-detect on the login node
         engine,
         sifPath: sifPath.trim(),
@@ -220,8 +231,39 @@ export function ClusterProfileForm({ onSaved, onCancel, initial }: Props) {
             Write it exactly as the cluster nodes see it (login and execute nodes).
             If that storage is also mounted on this machine, prefer the name valid on both
             (e.g. /shared/&lt;user&gt;/... instead of /home/&lt;user&gt;/...), so logs and
-            results open directly in this GUI.
+            results open directly in this GUI. <span className="text-foreground-muted">If this machine mounts it under a different
+            path, add it under Shared folders.</span>
           </div>
+        </div>
+      </FieldRow>
+      <FieldRow label="Shared folders">
+        <div className="space-y-1">
+          {pathMap.map((pair, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <input className={INPUT} value={pair.cluster} aria-label="Folder as the cluster sees it"
+                onChange={e => setPathMap(m => m.map((p, j) => (j === i ? { ...p, cluster: e.target.value } : p)))}
+                placeholder="on the cluster, e.g. /shared" />
+              <input className={INPUT} value={pair.local} aria-label="The same folder as this machine sees it"
+                onChange={e => setPathMap(m => m.map((p, j) => (j === i ? { ...p, local: e.target.value } : p)))}
+                placeholder="on this machine, e.g. /Volumes/shared" />
+              <button type="button" aria-label="Remove this folder"
+                className="text-foreground-faint hover:text-foreground text-sm px-1"
+                onClick={() => setPathMap(m => m.filter((_, j) => j !== i))}>
+                ✕
+              </button>
+            </div>
+          ))}
+          <button type="button"
+            className="text-primary text-[12px] hover:underline"
+            onClick={() => setPathMap(m => [...m, { cluster: '', local: '' }])}>
+            + Add folder
+          </button>
+          <Hint>
+            Only when this machine mounts the cluster's storage under a different path. Give the
+            same folder twice: <span className="text-foreground-muted">as the cluster sees it, and as this machine sees it.</span> Logs and
+            results then open through the path on this machine, and the footage paths you pick
+            here are sent to the cluster as it sees them. Leave empty when the paths are the same.
+          </Hint>
         </div>
       </FieldRow>
       <FieldRow label="Environment">

@@ -79,6 +79,63 @@ def test_profile_from_dict_rejects_unknown_field():
         profile_mod.from_dict({"host": "h"})
 
 
+_PAIRS = [{"cluster": "/is/cluster", "local": "/Volumes/cluster"},
+          {"cluster": "/is/cluster/fast", "local": "/Volumes/fast/"}]
+
+
+def test_profile_path_map_swaps_whole_path_prefixes_only():
+    prof = profile_mod.ClusterProfile(name="p", host="h", path_map=_PAIRS)
+    assert prof.to_cluster("/Volumes/cluster/data/d1") == "/is/cluster/data/d1"
+    assert prof.to_cluster("/Volumes/cluster") == "/is/cluster"
+    # not under the folder: a longer name, or the folder deeper in another path
+    for other in ("/Volumes/cluster2/x", "/Volumes/cluster-old/x",
+                  "/x/Volumes/cluster/y", "data/{seq_name}/videos", ""):
+        assert prof.to_cluster(other) == other
+    # every path inside a flag string or a bind entry
+    assert prof.to_cluster("--a=/Volumes/cluster/a --b '/Volumes/fast/b c'") == \
+        "--a=/is/cluster/a --b '/is/cluster/fast/b c'"
+    assert prof.to_cluster("/Volumes/cluster/a:/Volumes/cluster/b:ro") == \
+        "/is/cluster/a:/is/cluster/b:ro"
+    # the longest folder wins, in one pass
+    assert prof.to_local("/is/cluster/fast/ws/logs") == "/Volumes/fast/ws/logs"
+    assert prof.to_local("/is/cluster/u/ws") == "/Volumes/cluster/u/ws"
+    for path in ("/Volumes/cluster/a/b", "/Volumes/fast/ws"):
+        assert prof.to_local(prof.to_cluster(path)) == path
+
+
+def test_profile_without_path_map_changes_no_path_and_keeps_its_file_format(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    prof = profile_mod.ClusterProfile(name="p", host="h")
+    assert prof.to_cluster("/Volumes/cluster/x") == "/Volumes/cluster/x"
+    assert prof.to_local("/is/cluster/x") == "/is/cluster/x"
+    # an older version rejects fields it does not know, so the empty default is not written
+    assert "path_map" not in prof.to_dict()
+    assert "path_map" not in open(prof.save()).read()
+    mapped = profile_mod.ClusterProfile(name="m", host="h", path_map=_PAIRS)
+    mapped.save()
+    assert profile_mod.load_profile("m") == mapped
+
+
+def test_to_local_any_uses_the_profile_that_covers_the_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert profile_mod.to_local_any("/is/cluster/ws/output") == "/is/cluster/ws/output"
+    profile_mod.ClusterProfile(name="a", host="h").save()
+    profile_mod.ClusterProfile(name="b", host="h", path_map=_PAIRS).save()
+    # one unreadable profile file must not hide the others
+    (tmp_path / "mamma" / "clusters" / "broken.yaml").write_text("bogus: 1\n")
+    assert profile_mod.to_local_any("/is/cluster/ws/output") == "/Volumes/cluster/ws/output"
+    assert profile_mod.to_local_any("/elsewhere/output") == "/elsewhere/output"
+
+
+@pytest.mark.parametrize("bad", [
+    "/is/cluster", [{"cluster": "/a"}], [{"cluster": "rel", "local": "/b"}],
+    [{"cluster": "/a", "local": "/"}], [{"cluster": "/a", "local": "/b", "x": 1}],
+])
+def test_profile_rejects_a_malformed_path_map(bad):
+    with pytest.raises(ValueError, match="path_map"):
+        profile_mod.from_dict({"name": "p", "host": "h", "path_map": bad})
+
+
 # --------------------------------------------------------------------------- #
 # LocalTransport primitives
 # --------------------------------------------------------------------------- #
@@ -321,6 +378,129 @@ def test_submit_remote_requires_workspace_root(tmp_path):
     with pytest.raises(ValueError, match="workspace_root"):
         remote_mod.submit_remote(prof, str(task), out_tag="x",
                                  transport=_RecTransport({}))
+
+
+class _UploadTransport(_RecTransport):
+    """Keeps what is uploaded; ``missing`` are paths the cluster does not have."""
+
+    def __init__(self, missing=()):
+        super().__init__({"dag_cluster_id": "1", "node_to_seq": {}})
+        self.uploaded = {}
+        self.checked = []
+        self._missing = set(missing)
+
+    def put(self, local_path, remote_path):
+        with open(local_path) as f:
+            self.uploaded[remote_path] = json.load(f)
+        super().put(local_path, remote_path)
+
+    def exists(self, remote_path):
+        self.checked.append(remote_path)
+        return remote_path not in self._missing
+
+
+def _mapped_profile(**kw):
+    return profile_mod.ClusterProfile(
+        name="p", host="h", workspace_root="/is/cluster/me/ws",
+        path_map=[{"cluster": "/is/cluster", "local": "/Volumes/cluster"}], **kw)
+
+
+def _laptop_run(tmp_path, capture: dict, **ma_cap):
+    """A run config and capture file as a laptop with the mount writes them."""
+    cap = tmp_path / "captures" / "dance.json"
+    cap.parent.mkdir()
+    cap.write_text(json.dumps(capture))
+    task = tmp_path / "run.json"
+    task.write_text(json.dumps({
+        "global": {"capture_json": "captures/dance.json",
+                   "out_dir": "/Volumes/cluster/me/ws/output",
+                   "jobs_log_dir": "/Volumes/cluster/me/ws/logs",
+                   "sif_path": "/is/cluster/me/mamma.sif",
+                   "bind": ["/Volumes/cluster/data:/Volumes/cluster/data"]},
+        "ma_cap": {"enabled": True, **ma_cap},
+        "ma_masks": {"enabled": True, "flags": ["--x /Volumes/cluster/data/x.pt"],
+                     "ma_cap_dir": "/Volumes/cluster/me/ws/output/ma_cap/7/d"},
+    }))
+    return str(task)
+
+
+def test_submit_remote_uploads_paths_as_the_cluster_sees_them(tmp_path):
+    task = _laptop_run(
+        tmp_path, {"sequences": {}},
+        videos_dir="/Volumes/cluster/data/dance/{seq_name}/videos",
+        calibration="/Volumes/cluster/data/dance/calib.yaml")
+    tr = _UploadTransport()
+    remote_mod.submit_remote(_mapped_profile(), task, out_tag="r", transport=tr,
+                             do_sync=False, local_repo=str(tmp_path))
+    cfg = tr.uploaded["/is/cluster/me/ws/run_configs/r.json"]
+    assert "/Volumes" not in json.dumps(cfg)
+    assert cfg["global"]["out_dir"] == "/is/cluster/me/ws/output"
+    assert cfg["global"]["jobs_log_dir"] == "/is/cluster/me/ws/logs"
+    assert cfg["global"]["sif_path"] == "/is/cluster/me/mamma.sif"
+    assert cfg["global"]["bind"] == ["/is/cluster/data:/is/cluster/data"]
+    assert cfg["ma_cap"]["videos_dir"] == "/is/cluster/data/dance/{seq_name}/videos"
+    assert cfg["ma_masks"]["flags"] == ["--x /is/cluster/data/x.pt"]
+    assert cfg["ma_masks"]["ma_cap_dir"] == "/is/cluster/me/ws/output/ma_cap/7/d"
+    # this capture file names no mapped path: the synced copy serves, none is uploaded
+    assert cfg["global"]["capture_json"] == "captures/dance.json"
+    assert list(tr.uploaded) == ["/is/cluster/me/ws/run_configs/r.json"]
+    # footage up to the placeholder, and the calibration, were looked up on the cluster
+    assert tr.checked == ["/is/cluster/data/dance", "/is/cluster/data/dance/calib.yaml"]
+
+
+def test_submit_remote_uploads_a_capture_copy_when_it_names_mapped_paths(tmp_path):
+    # An image-folder capture: the job reads the footage folder from the file.
+    task = _laptop_run(tmp_path, {"ioi_root": "/Volumes/cluster/data/dance",
+                                  "calib": "calib/rig.yaml", "sequences": {}})
+    tr = _UploadTransport()
+    remote_mod.submit_remote(_mapped_profile(), task, out_tag="r", transport=tr,
+                             do_sync=False, local_repo=str(tmp_path))
+    copy = "/is/cluster/me/ws/run_configs/r.capture.json"
+    assert tr.uploaded["/is/cluster/me/ws/run_configs/r.json"]["global"]["capture_json"] == copy
+    assert tr.uploaded[copy]["ioi_root"] == "/is/cluster/data/dance"
+    # the copy moved: a relative value keeps pointing next to the synced file
+    assert tr.uploaded[copy]["calib"] == "/is/cluster/me/ws/repo/captures/calib/rig.yaml"
+    assert tr.checked == ["/is/cluster/data/dance",
+                          "/is/cluster/me/ws/repo/captures/calib/rig.yaml"]
+
+
+def test_submit_remote_without_path_map_uploads_the_config_unchanged(tmp_path):
+    task = _laptop_run(tmp_path, {"ioi_root": "/Volumes/cluster/data/dance", "sequences": {}},
+                       calibration="configs/calib.yaml")
+    prof = profile_mod.ClusterProfile(name="p", host="h", workspace_root="/ws")
+    tr = _UploadTransport()
+    remote_mod.submit_remote(prof, task, out_tag="r", transport=tr,
+                             do_sync=False, local_repo=str(tmp_path))
+    with open(task) as f:
+        sent = json.load(f)
+    uploaded = tr.uploaded["/ws/run_configs/r.json"]
+    for step in ("ma_cap", "ma_masks"):
+        uploaded[step].pop("submit_cfg")     # the resources bake, tested above
+    assert uploaded == sent
+    assert list(tr.uploaded) == ["/ws/run_configs/r.json"]
+    # a repo-relative path is looked up in the cluster's repo copy
+    assert tr.checked == ["/Volumes/cluster/data/dance", "/ws/repo/configs/calib.yaml"]
+
+
+def test_submit_remote_stops_when_the_cluster_cannot_see_the_footage(tmp_path):
+    task = _laptop_run(tmp_path, {"sequences": {}},
+                       videos_dir="/Users/me/footage/{seq_name}/videos",
+                       calibration="/Volumes/cluster/data/calib.yaml")
+    tr = _UploadTransport(missing={"/Users/me/footage"})
+    with pytest.raises(RuntimeError, match="cannot see the footage folder /Users/me/footage"):
+        remote_mod.submit_remote(_mapped_profile(), task, out_tag="r", transport=tr,
+                                 do_sync=False, local_repo=str(tmp_path))
+    assert not any(kind == "script" for kind, _ in tr.calls)   # nothing was submitted
+    # a dry run only builds the DAG; a run that starts after ma_cap reads no footage
+    remote_mod.submit_remote(_mapped_profile(), task, out_tag="r", transport=tr,
+                             do_sync=False, local_repo=str(tmp_path), dry_run=True)
+    with open(task) as f:
+        cfg = json.load(f)
+    cfg["ma_cap"]["enabled"] = False
+    with open(task, "w") as f:
+        json.dump(cfg, f)
+    remote_mod.submit_remote(_mapped_profile(), task, out_tag="r", transport=tr,
+                             do_sync=False, local_repo=str(tmp_path))
 
 
 # --------------------------------------------------------------------------- #
