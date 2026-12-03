@@ -236,8 +236,7 @@ _STEP_SETTINGS: dict[str, list[Setting]] = {
             id="weights", label="MammaNet checkpoint (.ckpt)", widget="text",
             target=_extra("weights"), default=None,
             placeholder="empty = the installation's default checkpoint",
-            note="The released checkpoint is for research only. For the checkpoint licensed for "
-                 "commercial use, write to smpl@max-planck-innovation.de, then put its path here.",
+            note="To use another checkpoint, enter its path: absolute, or relative to the repository.",
             help="Path to the MammaNet weights, absolute or relative to the repository. It must fit "
                  "the model config above. Leave it empty to use the installation's default "
                  "(MAMMA_MA2D_CHECKPOINT).",

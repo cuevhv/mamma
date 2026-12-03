@@ -149,7 +149,7 @@ export function Home({ onSubmitTask, onTaskSubmitted, onBrowseCaptures }: Props)
       <section className="pt-6 border-t border-border-subtle">
         <h2 className="text-foreground text-xl font-medium tracking-tight">License</h2>
         <p className="text-foreground-muted text-sm mt-2 leading-relaxed">
-          Copyright license for non-commercial scientific research purposes. See the{' '}
+          See the{' '}
           <a
             href="https://mamma.is.tue.mpg.de/license.html"
             target="_blank"
@@ -158,13 +158,10 @@ export function Home({ onSubmitTask, onTaskSubmitted, onBrowseCaptures }: Props)
           >
             full license terms
           </a>
-          {' '}for details.
-        </p>
-        <p className="text-foreground-muted text-sm mt-2 leading-relaxed">
-          To obtain the weights (.ckpt) of the MammaNet model licensed for commercial use, write to{' '}
+          {' '}for details. Commercial licensing:{' '}
           <a href="mailto:smpl@max-planck-innovation.de" className="text-primary hover:underline">
             smpl@max-planck-innovation.de
-          </a>.
+          </a>
         </p>
       </section>
 

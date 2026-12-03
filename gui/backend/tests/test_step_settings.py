@@ -120,4 +120,4 @@ def test_ma_2d_offers_the_checkpoint_as_a_step_key():
     by_id = {s["id"]: s for s in step_settings.build_settings()["ma_2d"]}
     field = by_id["weights"]
     assert field["widget"] == "text" and field["target"] == {"kind": "extra", "key": "weights"}
-    assert "smpl@max-planck-innovation.de" in field["note"]
+    assert "absolute, or relative to the repository" in field["note"]
