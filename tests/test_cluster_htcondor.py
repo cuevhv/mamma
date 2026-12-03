@@ -612,3 +612,23 @@ def test_run_cell_last_fanout_cell_marks_step_done(tmp_path, monkeypatch):
     monkeypatch.setattr(runner.engines, "dispatch", lambda *a, **k: 1)
     runner.run_cell("t.json", "ma_2d", "seqA", sink=_RecSink(), cell_id="B", force=True)
     assert not done.exists()
+
+
+def test_re_emit_replaces_a_job_script_that_is_still_running(tmp_path, monkeypatch):
+    """A restart writes into the same folder while jobs of the stopped run may
+    still execute the old script: the script is replaced, never opened for writing."""
+    import subprocess
+    monkeypatch.setattr(htcondor, "resolve_seq_names", lambda cfg: ["seqA"])
+    work = tmp_path / "dag"
+    htcondor.emit_dag(_task_cfg(), "run7", "run7", _opts(), str(work))
+    sh = work / "ma_cap.sh"
+    sh.write_text("#!/bin/bash\nsleep 30\n")              # stands in for a job still running it
+    old_inode = sh.stat().st_ino
+    job = subprocess.Popen([str(sh)])
+    try:
+        htcondor.emit_dag(_task_cfg(), "run7", "run7", _opts(), str(work))   # "Text file busy" before
+    finally:
+        job.kill()
+        job.wait()
+    assert sh.stat().st_ino != old_inode and "run-cell" in sh.read_text()
+    assert not list(work.glob("*.new"))

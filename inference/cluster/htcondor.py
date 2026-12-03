@@ -264,8 +264,13 @@ def emit_dag(
         os.makedirs(log_dir, exist_ok=True)
         sh_path = os.path.join(work_dir, f"{step}.sh")
         sub_path = os.path.join(work_dir, f"{step}.sub")
-        Path(sh_path).write_text(render_node_sh(step, opts, out_tag, log_tag))
-        os.chmod(sh_path, 0o755)
+        # Written aside and renamed into place: a restart re-emits into the same
+        # folder, and jobs of the stopped run may still be executing the old
+        # script, which cannot be opened for writing then ("Text file busy").
+        tmp_sh = sh_path + ".new"
+        Path(tmp_sh).write_text(render_node_sh(step, opts, out_tag, log_tag))
+        os.chmod(tmp_sh, 0o755)
+        os.replace(tmp_sh, sh_path)
         Path(sub_path).write_text(render_sub(step, sh_path, log_dir, submit_cfg))
         sub_paths[step] = sub_path
         tails[step] = {}
