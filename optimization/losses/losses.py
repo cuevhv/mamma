@@ -1,3 +1,5 @@
+import warnings
+
 import torch
 import numpy as np
 from losses.rotation import aa_to_rotmat, aa_to_quaternion
@@ -82,8 +84,12 @@ def proj_pts_loss(pts2d, pts3d_pred, intrinsics, extrinsics, loss='mse',
         r, t = extrinsics[cam_id][:, :3, :3], extrinsics[cam_id][:, :3, 3].unsqueeze(1)
         pts3d_o2w = torch.matmul(pts3d_pred, r.permute((0,2,1))) + t
         pts2d_proj = torch.matmul(pts3d_o2w, intrinsics[cam_id].permute((0,2,1)))
-        pts2d_proj = pts2d_proj / pts2d_proj[:, :, 2][:,:,None]
-        pred_in_img = pts2d[cam_id][:,:,:2].sum(-1, keepdims=True) > 0
+        # A point on the camera plane has no projection. Divide safely and leave it out of
+        # the loss, so that it cannot make the whole camera term non-finite.
+        z = pts2d_proj[:, :, 2:3]
+        valid_z = z.abs() > 1e-6
+        pts2d_proj = pts2d_proj / torch.where(valid_z, z, torch.ones_like(z))
+        pred_in_img = (pts2d[cam_id][:,:,:2].sum(-1, keepdims=True) > 0) & valid_z
         if pts2d[cam_id].shape[-1] == 3:
             img_size = 512
             uncertainties = (pts2d[cam_id][...,2:])/ 2 * img_size  # scaled because sigma was [-1, 1]
@@ -114,6 +120,8 @@ def proj_pts_loss(pts2d, pts3d_pred, intrinsics, extrinsics, loss='mse',
         else:
             raise ValueError(f"Unknown loss type: {loss}")
         if torch.isnan(error).any() or torch.isinf(error).any():
+            warnings.warn(f"proj_pts_loss: non-finite term for camera index {cam_id}, "
+                          "left out of the loss")
             error = torch.tensor(0).to(error.device)
 
         res = res + error/len(pts2d)
@@ -129,8 +137,11 @@ def proj_pts_error(pts2d, pts3d_pred, intrinsics, extrinsics, loss='mse',
         pts3d_o2w = torch.matmul(pts3d_pred, r.permute((0,2,1))) + t
 
         pts2d_proj = torch.matmul(pts3d_o2w, intrinsics[cam_id].permute((0,2,1)))
-        pts2d_proj = pts2d_proj / pts2d_proj[:, :, 2][:,:,None]
-        pred_in_img = pts2d[cam_id][:,:,:2].sum(-1, keepdims=True) > 0
+        # Same guard as in proj_pts_loss.
+        z = pts2d_proj[:, :, 2:3]
+        valid_z = z.abs() > 1e-6
+        pts2d_proj = pts2d_proj / torch.where(valid_z, z, torch.ones_like(z))
+        pred_in_img = (pts2d[cam_id][:,:,:2].sum(-1, keepdims=True) > 0) & valid_z
 
         mask = pred_in_img.squeeze(-1)
         error = torch.linalg.norm(pts2d_proj[:,:,:2] - pts2d[cam_id][...,:2], axis=-1)
