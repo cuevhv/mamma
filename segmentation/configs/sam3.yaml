@@ -164,7 +164,7 @@ masks:
   # with more cameras than subjects. auto (default: on with >=
   # identity_repair_min_cameras calibrated cameras) | false | true.
   identity_repair: auto
-  identity_repair_min_cameras: 5
+  identity_repair_min_cameras: 4
 
   # Seed selection for track_then_match seeds EVERY detected person on the seed frame
   # and lets the cross-camera remap prune surplus by identity (CLIP + epipolar), instead

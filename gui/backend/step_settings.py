@@ -190,7 +190,7 @@ _STEP_SETTINGS: dict[str, list[Setting]] = {
             target=_flag("--identity_repair"), default="auto", omit_when_default=True,
             choices=[
                 {"value": "auto", "label": "Auto (recommended)",
-                 "description": "On for calibrated captures with 5 or more cameras and "
+                 "description": "On for calibrated captures with 4 or more cameras and "
                                 "2 to 6 people; off otherwise."},
                 {"value": "true", "label": "On",
                  "description": "Run it on any calibrated capture with 2 to 6 people."},

@@ -146,7 +146,7 @@ masks:
   # --identity_repair). auto (default: on with >= identity_repair_min_cameras
   # calibrated cameras) | false | true. See configs/sam3.yaml.
   identity_repair: auto
-  identity_repair_min_cameras: 5
+  identity_repair_min_cameras: 4
 
   # Safety ceiling on the people seeded per non-init camera under
   # track_then_match (logged when hit).

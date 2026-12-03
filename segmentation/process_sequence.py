@@ -57,7 +57,7 @@ SAM3_CFG = None
 
 INIT_FRAME_ID = None  # None = auto-select best init frame per camera
 DEFAULT_ASSIGNMENT_CFG = "configs/sam2.yaml"
-IDENTITY_REPAIR_MIN_CAMERAS = 5  # auto: calibrated cameras the identity repair needs
+IDENTITY_REPAIR_MIN_CAMERAS = 4  # auto: calibrated cameras the identity repair needs
 
 if platform.system() == "Windows":
     SAM2_CKPT = string_path_to_windows(SAM2_CKPT)

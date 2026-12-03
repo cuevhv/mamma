@@ -99,7 +99,7 @@ after the CVPR code release (v1.0.x): extra features that make the step more rob
   tracklets (track-then-match) for `sam3_prompt_light`, and for `sam2` / `sam3` when the cameras are calibrated;
   without calibration `sam2` / `sam3` use match-then-track. `sam3_prompt` always tracks then matches.
 - **[new]** `--identity_repair auto|true|false`: post-tracking identity repair across the calibrated rig (overrides
-  `masks.identity_repair`). `auto` runs it with at least `masks.identity_repair_min_cameras` (5) calibrated cameras;
+  `masks.identity_repair`). `auto` runs it with at least `masks.identity_repair_min_cameras` (4) calibrated cameras;
   it handles 2 to 6 people and needs more cameras with masks than people. On rigs of about 5 cameras a long
   close hold can leave one camera with two labels exchanged; see the limits in `segmentation/README.md`.
 - **[new]** `--png`: write loose PNG masks instead of the packed `masks.zip` (see [ma_masks output](#ma_masks-output)).
@@ -122,7 +122,7 @@ CVPR code release:
 | **[new]** `masks.mask_continuity_gate` | `true` | Removes short teleports and duplicate mask stretches. |
 | **[new]** `masks.recover_collapsed_tracklets` | `true` in `sam2.yaml` and `sam3_default.yaml`, `false` in `sam3.yaml` | Re-detects a person lost to a tracker takeover and re-tracks that stretch. |
 | **[new]** `masks.reacquire_lost_people` | `true` | Re-tracks stretches where the cleanup left a person without a mask. Not run by `sam3_prompt`. |
-| **[new]** `masks.identity_repair`, `masks.identity_repair_min_cameras` | `auto`, `5` | See `--identity_repair`. A config without `identity_repair` uses `auto`. |
+| **[new]** `masks.identity_repair`, `masks.identity_repair_min_cameras` | `auto`, `4` | See `--identity_repair`. A config without `identity_repair` uses `auto`. |
 | **[new]** `sam.lazy_frame_loading` (+ `lazy_min_frames`, `lazy_frame_window`, `lazy_video_chunk`) | `auto` from 1500 frames | Loads frames on demand to bound host RAM on long clips. |
 | **[new]** `sam.prune_memory_state`, `sam.memory_keep_window` | `false`, `32` | Opt-in pruning of SAM2 memory on very long clips. |
 | **[new]** `sam.non_overlap_memory` | `true` | `sam3` / `sam3_prompt_light`: each pixel is remembered for one person only, so an id cannot slide onto a partner in contact. |

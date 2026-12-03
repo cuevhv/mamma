@@ -72,7 +72,7 @@ mask-continuity gate removes short teleports and duplicate stretches. Except for
 islands are dropped. With `configs/sam2.yaml`, collapse recovery also re-detects a
 person lost to a tracker takeover and re-tracks only that stretch. After all
 cameras finish, the [identity repair](#identity-repair) fixes remaining
-per-camera identity errors on calibrated rigs of 5 or more cameras.
+per-camera identity errors on calibrated rigs of 4 or more cameras.
 
 > **Note**: Identity errors these steps miss, for example a long swap under severe occlusion on a small rig, are
 > not corrected in ma_masks. In practice, their impact is often mitigated in the downstream **multi-view SMPL-X
@@ -100,7 +100,7 @@ make the step more robust and cover more use cases. **Default** = always on, **a
 | Split-body sweep, island drop | Unifies one person tracked under two ids; drops single-frame mask islands | default (not `sam3_prompt`) | none |
 | Re-acquisition | Re-tracks stretches where the cleanup left a person without a mask, from a fresh tracker start where the detector sees someone no mask covers | default (not `sam3_prompt`) | `masks.reacquire_lost_people` |
 | Non-overlapping memory | The SAM3 tracker remembers each pixel for one person only, so an id cannot slide onto a partner in contact | default (`sam3`, `sam3_prompt_light`) | `sam.non_overlap_memory` |
-| Identity repair | Repairs per-camera identity errors against the rest of the calibrated rig | auto (5 or more calibrated cameras, 2 to 6 people) | `--identity_repair`, `masks.identity_repair`, `masks.identity_repair_min_cameras` |
+| Identity repair | Repairs per-camera identity errors against the rest of the calibrated rig | auto (4 or more calibrated cameras, 2 to 6 people) | `--identity_repair`, `masks.identity_repair`, `masks.identity_repair_min_cameras` |
 | Packed masks | One `masks.zip` per camera instead of thousands of PNG files | default | `--png` for loose PNGs |
 | Lazy frame loading | Loads frames on demand, with decode-ahead prefetch, to bound host RAM | auto (1500 frames or more) | `sam.lazy_frame_loading` |
 | Memory-state pruning | Bounds SAM2 memory on very long clips | opt-in | `sam.prune_memory_state` |
@@ -290,7 +290,7 @@ masks:
   tiny_tracklet_min_frame_ratio: 0.2   # discard if small on >80% of frames
   cross_camera_strategy: auto      # auto | track_then_match | match_then_track
   identity_repair: auto            # identity repair: auto | true | false
-  identity_repair_min_cameras: 5   # calibrated cameras needed for auto
+  identity_repair_min_cameras: 4   # calibrated cameras needed for auto
   max_seed_tracklets: 20           # ceiling on people seeded per non-init camera
 
 sam:
@@ -326,7 +326,7 @@ ids. ma_2d reads the repaired masks.
 | Key under `masks:` | CLI override | Default |
 |---|---|---|
 | `identity_repair` | `--identity_repair auto/true/false` | `auto`: on with at least `identity_repair_min_cameras` calibrated cameras |
-| `identity_repair_min_cameras` | none | `5` |
+| `identity_repair_min_cameras` | none | `4` |
 
 It handles 2 to 6 people and needs more cameras with masks than people; with
 fewer cameras the 3D evidence is too ambiguous to trust, and the tracking
@@ -341,8 +341,8 @@ of the hold although the tracking was right. This is rare, and at these camera
 counts the repair removes far more wrong labels than it adds. For close partner
 dancing on a small rig, check the collage at the frame ranges listed in
 `identity_repair_report.json`, or pass `--identity_repair false` to keep the
-tracking as is. Below 5 calibrated cameras `auto` leaves the tracking as is:
-the repair is validated from 5 cameras up.
+tracking as is. Below 4 calibrated cameras `auto` leaves the tracking as is:
+at 3 cameras the repair adds more wrong labels than it removes.
 
 ### Overriding from the CLI
 
