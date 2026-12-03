@@ -280,16 +280,23 @@ def build_command(builder: StepBuilder, seq_name: str) -> Tuple[List[str], Optio
     return cmd, None
 
 
-def _nvccli_works(sif: str) -> bool:
-    """Start an empty container with ``--nvccli``: True when it comes up."""
+def _nvccli_failure(sif: str) -> Optional[str]:
+    """Start an empty container with ``--nvccli``: None when it comes up, else
+    the reason in a few words (the last line apptainer printed)."""
     try:
-        return subprocess.run(
+        res = subprocess.run(
             ["apptainer", "exec", "--nv", "--nvccli", sif, "true"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             env=_child_env(), timeout=300,
-        ).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+        )
+    except subprocess.TimeoutExpired:
+        return "no answer within 300 s"
+    except OSError as e:
+        return str(e)
+    if res.returncode == 0:
+        return None
+    lines = [ln.strip() for ln in res.stderr.decode("utf-8", "replace").splitlines() if ln.strip()]
+    return (lines[-1] if lines else f"exit code {res.returncode}")[:300]
 
 
 def _usable_gpu_flags(builder: StepBuilder, cmd: List[str], out_f) -> List[str]:
@@ -304,11 +311,12 @@ def _usable_gpu_flags(builder: StepBuilder, cmd: List[str], out_f) -> List[str]:
     from .cluster.resources import resolve_submit_cfg
     if resolve_submit_cfg(builder.step_name, builder.step_cfg).get("nvccli") is not None:
         return cmd
-    if _nvccli_works(builder.sif_path):
+    reason = _nvccli_failure(builder.sif_path)
+    if reason is None:
         return cmd
-    note = (f"nvidia-container-cli cannot start a container on {socket.gethostname()}: "
-            "running with --nv alone. Set nvccli: true or false (in the cluster "
-            "profile's resources, or the step's submit_cfg) to skip this check.")
+    note = (f"nvidia-container-cli cannot start a container on {socket.gethostname()} "
+            f"({reason}): running with --nv alone. Set nvccli: true or false (in the "
+            "cluster profile's resources, or the step's submit_cfg) to skip this check.")
     log.warning(note)
     if out_f is not None:
         try:

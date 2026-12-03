@@ -73,6 +73,7 @@ def test_broken_tool_falls_back_to_nv(host):
     assert calls[1].startswith("run --nv --pwd ")                   # the step
     assert len(calls) == 2
     assert "nvidia-container-cli cannot start a container" in out
+    assert "(ldcache error)" in out                                 # the reason apptainer gave
     assert "$ apptainer run --nv --pwd" in out
 
 
