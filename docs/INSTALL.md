@@ -205,6 +205,12 @@ Skip this section unless you intend to retrain.
 
 ---
 
+## Updating an existing environment
+
+After pulling a newer MAMMA version, an existing environment can lack packages the code now needs (v1.1.0 added `transformers`). It does not have to be rebuilt. With the environment active and CUDA reachable as in §1b, run the two commands of §1c again from the repository root; pip moves the environment to the validated versions. `python -m inference doctor` (below) names any package that is still missing.
+
+---
+
 ## 3. Verify
 
 ```bash
@@ -212,7 +218,7 @@ micromamba activate mamma
 python -m inference doctor
 ```
 
-`doctor` prints each resolved `MAMMA_*` path and where it came from (`DEFAULTS`, `.env.local`, or shell). Anything flagged red needs fixing before a pipeline run.
+`doctor` prints each resolved `MAMMA_*` path and where it came from (`DEFAULTS`, `.env.local`, or shell), and checks that the environment has the packages of `requirements/`. Anything flagged red or `MISSING` needs fixing before a pipeline run.
 
 Once the `doctor` summary says `PASS` (environment looks healthy), **you're ready to run the [Quick demo](../README.md#quick-demo)!** (~5 min on one GPU, a 4-cam, 30-frame end-to-end smoke.)
 

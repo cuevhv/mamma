@@ -2,10 +2,12 @@
 
 Prints the resolved env state (where each MAMMA_* path comes from, whether
 it points to an existing file/dir), validates per-step env requirements,
-and — given ``--task`` — reports per-step path resolution for the run
-config (including the ma_2d weights precedence: task.json > env). Exits 0
-when the installation is ready, non-zero when something required is
-missing or unresolvable.
+checks that this Python has the packages of ``requirements/`` (an
+environment made for an older MAMMA version lacks some), and — given
+``--task`` — reports per-step path resolution for the run config (including
+the ma_2d weights precedence: task.json > env). Exits 0 when the
+installation is ready, non-zero when something required is missing or
+unresolvable.
 
 ``--task`` expects a fully-bound run config (one with ``global.capture_json``
 set). Presets alone won't pass — doctor can't resolve step paths without
@@ -21,7 +23,10 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
+import importlib.util
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
@@ -211,6 +216,103 @@ def _print_task_report(task_path: str) -> List[str]:
     return errors
 
 
+# ─── Python packages ────────────────────────────────────────────────────
+
+_REQUIREMENT_FILES = ("requirements.txt", "requirements_no_build_isolation.txt")
+_UPDATE_COMMANDS = {
+    "requirements.txt":
+        "pip install -r requirements/requirements.txt -c requirements/constraints.txt",
+    "requirements_no_build_isolation.txt":
+        "pip install --no-build-isolation -r requirements/requirements_no_build_isolation.txt "
+        "-c requirements/constraints.txt",
+}
+
+
+def _requirement_entries(path: Path) -> List[Tuple[str, str, bool]]:
+    """``(name, version range, is a git package)`` for each line of a requirements file."""
+    out = []
+    for line in path.read_text().splitlines():
+        line = line.split(" #")[0].strip()
+        if not line or line.startswith(("#", "-")):
+            continue
+        if line.startswith("git+"):
+            name = line.rsplit("/", 1)[-1].split("@")[0]
+            out.append((name[:-4] if name.endswith(".git") else name, "", True))
+            continue
+        m = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(.*)", line)
+        if m:
+            out.append((m.group(1), m.group(2).strip(), False))
+    return out
+
+
+def _package_problems(req_dir: Path) -> Optional[List[Tuple[str, str, str, bool]]]:
+    """``(requirements file, package, what is wrong, is missing)`` for every
+    package of the requirements files that this Python lacks or has outside the
+    wanted range.
+
+    ``None`` when this Python has no torch: it is not a pipeline environment
+    (a GUI-only install runs the steps in another one), so nothing is checked.
+    A range is only checked for packages that ``constraints.txt`` pins, which
+    leaves out the ones whose validated version is knowingly outside it.
+    """
+    if importlib.util.find_spec("torch") is None:
+        return None
+    try:
+        from packaging.specifiers import SpecifierSet
+    except ImportError:          # presence only
+        SpecifierSet = None
+    norm = lambda n: re.sub(r"[-_.]+", "-", n).lower()  # noqa: E731
+    constraints = req_dir / "constraints.txt"
+    pinned = {norm(line.split("==")[0]) for line in constraints.read_text().splitlines()
+              if "==" in line and not line.startswith("#")} if constraints.is_file() else set()
+    problems = []
+    for fname in _REQUIREMENT_FILES:
+        if not (req_dir / fname).is_file():
+            continue
+        for name, wanted, is_git in _requirement_entries(req_dir / fname):
+            if is_git:
+                if importlib.util.find_spec(name) is None:
+                    problems.append((fname, name, "missing", True))
+                continue
+            try:
+                have = importlib.metadata.version(name)
+            except importlib.metadata.PackageNotFoundError:
+                problems.append((fname, name, f"missing (needs {wanted})" if wanted else "missing", True))
+                continue
+            if SpecifierSet and wanted and norm(name) in pinned \
+                    and not SpecifierSet(wanted).contains(have, prereleases=True):
+                problems.append((fname, name, f"version {have}, tested with {wanted}", False))
+    return problems
+
+
+def _print_packages() -> List[str]:
+    """Report packages this environment lacks (an error) or has in another
+    version than the tested one (a note), with the commands that fix both."""
+    _print_header("Python packages")
+    problems = _package_problems(repo_root() / "requirements")
+    if problems is None:
+        print("  This Python has no torch, so it cannot run the pipeline steps itself.")
+        print("  That is expected for a GUI-only install; packages are not checked.")
+        return []
+    if not problems:
+        print("  every package of requirements/ is present, in the tested range")
+        return []
+    for _, name, what, missing in problems:
+        print(f"  {'[MISSING]' if missing else '[note]':<9} {name:<26} {what}")
+    missing = [p[1] for p in problems if p[3]]
+    print()
+    if missing:
+        print("  This environment lacks packages the code needs (an environment made for an")
+        print("  older MAMMA version, for example). Update it in place, from the repository root:")
+    else:
+        print("  Another version than the tested one may work. If a step fails on it, get the")
+        print("  tested versions, from the repository root:")
+    for fname in _REQUIREMENT_FILES:
+        if any(p[0] == fname for p in problems):
+            print(f"      {_UPDATE_COMMANDS[fname]}")
+    return [f"Python packages missing: {', '.join(missing)} (commands above)"] if missing else []
+
+
 # ─── Entry point ────────────────────────────────────────────────────────
 
 
@@ -232,6 +334,7 @@ def main(argv: Optional[Iterable[str]] = None) -> None:
     errors: List[str] = []
     errors += _print_env_table(pre_bootstrap, dotenv)
     errors += _print_step_reqs()
+    errors += _print_packages()
     if args.task:
         errors += _print_task_report(args.task)
 
