@@ -58,7 +58,7 @@ python -m inference run \
 
 Outputs land under `output/ma_*/demo/mamma_example/…`.
 
-**Prefer a browser UI?** Run `bash gui/scripts/dev.sh`, open <http://localhost:3000>, and click **Run demo**. It's the same pipeline but friendlier UX!
+**Prefer a browser GUI?** Run `bash gui/scripts/dev.sh`, open <http://localhost:3000>, and click **Run demo**. It's the same pipeline but friendlier UX! See [gui/README.md](gui/README.md) for the full guide.
 
 ---
 
@@ -162,7 +162,7 @@ The paper's released captures and evaluation data live on the MAMMA project page
   bash data/download_mamma_dance.sh --bachata --meta --pred --videos_crf24
   ```
 
-Both surfaces are also driven from the GUI's *MAMMA Datasets* panel. Per-dataset sizes, video encodings, and the full script flag surface live in **[docs/DATASETS.md](docs/DATASETS.md)**.
+Both can also be downloaded from the GUI's *MAMMA Datasets* panel. Per-dataset sizes, video encodings and all script flags are in **[docs/DATASETS.md](docs/DATASETS.md)**.
 
 > Just running on your own footage? You don't need any of this; see [Run the pipeline](#run-the-pipeline) above.
 

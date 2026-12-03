@@ -146,7 +146,7 @@ crowded scenes can run out of memory.
 
 ## Installation
 
-Installation is managed by the parent `mamma_release` repo. See [`docs/INSTALL.md`](../docs/INSTALL.md) for the full env + CUDA + weights setup (including SAM 3's gated Hugging Face access and the optional Apptainer/Docker container recipes shipped in this folder); activate `mamma` before running `run_ma_masks.py`. Default weight locations (used both by the runner and by standalone invocations):
+Installation is managed by the parent `mamma_release` repo. See [`docs/INSTALL.md`](../docs/INSTALL.md) for the full env + CUDA + weights setup (including SAM 3's gated Hugging Face access and the optional Apptainer/Docker container recipes in [`docker/`](../docker/)); activate `mamma` before running `run_ma_masks.py`. Default weight locations (used both by the runner and by standalone invocations):
 
 - Person detector (D-FINE-X): downloaded on first use to the local Hugging Face cache
   (`--detector-checkpoint` points to other weights).

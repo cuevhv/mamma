@@ -11,6 +11,8 @@ cluster. Execution is the same `inference` runner the CLI uses
 (`python -m inference run …`); this directory is orchestration, UI and
 bookkeeping on top of it.
 
+![MAMMA GUI: the Home, Captures, New task, Tasks, Results and Exporter pages, a preview video of the fitted bodies and a scene in the Rerun viewer](assets/gui_overview.jpg)
+
 | | |
 |---|---|
 | **Backend** | Flask, serves a JSON API and (in prod mode) the built React bundle. |
