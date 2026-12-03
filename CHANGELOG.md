@@ -114,6 +114,7 @@
 - A MammaNet checkpoint named by an absolute path (`ma_2d.weights`, the New Task field) works on a cluster run: a file the cluster already reads is used where it is; any other file is copied to the cluster repo on the first submit and found there on the next ones. A checkpoint that exists on neither side stops the submit with a message.
 - A capture file that only this machine has (outside the repo, or in a folder the code sync skips) is uploaded with the submit. Before, the cluster was told to read it at its local path and the submit failed with `capture_json: file not found`.
 - `submit-remote --cfg <preset> --capture <capture>` runs the steps in the cluster profile's environment (its image or conda env), as the GUI does. Before, it kept the engine the preset names for this machine, so an example preset failed on the nodes at the first step.
+- Cluster camera fan-out: the Tasks board shows a step as Done only after its last job for the sequence (it showed Done after any one of them), the per-camera mask jobs are started with `--per_camera_job` instead of overriding `--identity_repair`, and a restart right after a stop no longer fails with "Text file busy".
 - Cluster login from the GUI: with no login open, *Save & test* answers at once with the terminal command to run (`python -m inference cluster connect <profile>`) instead of leaving ssh to ask for a password where nobody sees it. `cluster connect` prints a first line immediately and gives up on a login node that never answers. Calls from a terminal still let ssh ask.
 
 ### Presets & tools
@@ -124,6 +125,7 @@
 
 ### GUI
 
+- New Task: "Sequence order" is hidden for a cluster run, where it has no effect.
 - New SMPL-X Exporter tab, shared export panel, batch export.
 - Interactive in-browser 3D viewer for ma_3d results.
 - Redesigned Results page: logs, configs, outputs explorer.
