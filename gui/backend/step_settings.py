@@ -233,6 +233,16 @@ _STEP_SETTINGS: dict[str, list[Setting]] = {
             help="2D landmark model config (architecture / input size).",
         ),
         Setting(
+            id="weights", label="MammaNet checkpoint (.ckpt)", widget="text",
+            target=_extra("weights"), default=None,
+            placeholder="empty = the installation's default checkpoint",
+            note="The released checkpoint is for research only. For the checkpoint licensed for "
+                 "commercial use, write to smpl@max-planck-innovation.de, then put its path here.",
+            help="Path to the MammaNet weights, absolute or relative to the repository. It must fit "
+                 "the model config above. Leave it empty to use the installation's default "
+                 "(MAMMA_MA2D_CHECKPOINT).",
+        ),
+        Setting(
             id="tensorrt", label="TensorRT", widget="toggle",
             target=_flag("--tensorrt", valued=False), default=False,
             help="Faster MammaNet inference on NVIDIA GPUs, but it may reduce accuracy. "

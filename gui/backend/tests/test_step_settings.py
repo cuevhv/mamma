@@ -111,3 +111,12 @@ def test_identity_repair_reaches_local_run_and_fanout_finalize(monkeypatch, tmp_
     assert _last_value(cell, "--identity_repair") == "false"
     final = _ma_masks_argv(monkeypatch, tmp_path, flags, "--cam_init IOI_01")
     assert _last_value(final, "--identity_repair") == value
+
+
+def test_ma_2d_offers_the_checkpoint_as_a_step_key():
+    """The checkpoint field writes the step's ``weights`` key, the one the ma_2d
+    builder reads (tests/test_ma2d_weights_precedence.py covers the precedence)."""
+    by_id = {s["id"]: s for s in step_settings.build_settings()["ma_2d"]}
+    field = by_id["weights"]
+    assert field["widget"] == "text" and field["target"] == {"kind": "extra", "key": "weights"}
+    assert "smpl@max-planck-innovation.de" in field["note"]

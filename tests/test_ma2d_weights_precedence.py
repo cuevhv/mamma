@@ -56,3 +56,12 @@ def test_weights_field_injected_when_no_flag(_ma2d_env):
     hits = _weights_positions(b.build_argv("seqA"))
     assert len(hits) == 1
     assert hits[0][1].endswith("data/weights/pinned.ckpt")
+
+
+def test_empty_weights_field_falls_back_to_the_installation_default(_ma2d_env, monkeypatch):
+    """The GUI's checkpoint field, cleared, sends ``weights: ""``."""
+    monkeypatch.setenv("MAMMA_MA2D_CHECKPOINT", "/x/default.ckpt")
+    g = {"out_dir": "/out", "dataset_name": "d"}
+    b = get_builder("ma_2d", _step(weights="", flags=[]), g, "tag")
+    hits = _weights_positions(b.build_argv("seqA"))
+    assert [h[1] for h in hits] == ["/x/default.ckpt"]
