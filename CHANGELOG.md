@@ -4,7 +4,8 @@
 
 ### Migration from v1.0.x
 
-- **Person detector.** ma_masks detects people with D-FINE-X through Hugging Face `transformers` instead of Ultralytics YOLO12x. Install the updated requirements (`transformers>=4.52,<5.19`, the range that supports the pinned torch 2.5.1; `ultralytics` is no longer listed). The weights (about 240 MB) download from Hugging Face on the first `sam2` / `sam3` run, so compute nodes without internet access must pre-populate the Hugging Face cache or pass `--detector-checkpoint <local dir>` (see `docs/INSTALL.md`).
+- **Update your environment first.** An environment made for v1.0.x lacks `transformers`, so ma_masks stops at the person detector. No reinstall is needed: in the existing environment, from the repository root, run `pip install -r requirements/requirements.txt -c requirements/constraints.txt` (or, for that package alone, `pip install "transformers>=4.52,<5.19"`; a plain `pip install transformers` gets a release that needs a newer torch). `python -m inference doctor` lists what an environment is missing.
+- **Person detector.** ma_masks detects people with D-FINE-X through Hugging Face `transformers` instead of Ultralytics YOLO12x. It needs `transformers>=4.52,<5.19` (the range that supports the pinned torch 2.5.1, see above); `ultralytics` is no longer listed. The weights (about 240 MB) download from Hugging Face on the first `sam2` / `sam3` run, so compute nodes without internet access must pre-populate the Hugging Face cache or pass `--detector-checkpoint <local dir>` (see `docs/INSTALL.md`).
 - **`MAMMA_YOLO_CHECKPOINT` is no longer used**: a value left in `.env.local` is ignored (the runner warns when it is set) and no longer passed as `--yolo-checkpoint`. To keep YOLO, `pip install ultralytics` and add `--detector yolo --detector-checkpoint <file>.pt` to the ma_masks `flags`. `--yolo-checkpoint` is now optional and implies `--detector yolo`.
 - **Mask output layout.** ma_masks writes one `<camera>/masks/masks.zip` per camera (the same `mask_FFFF_PP.png` entries inside) instead of loose PNG files. ma_2d and the GUI read either layout. Scripts that glob the PNG files should read the archive (`segmentation/core/mask_archive.py`, or any ZIP reader) or run ma_masks with `--png`.
 - **No CPU fallback on a GPU host.** When an NVIDIA device is present but CUDA fails to initialize, ma_masks stops with an error instead of running on the CPU. There is no override: hiding the GPU on such a host (for example `CUDA_VISIBLE_DEVICES=""`) also stops the run. Fix the GPU or run on another machine.
@@ -67,6 +68,7 @@
 - Each camera's 2D predictions are paired with its calibration by camera name, not by sorted position.
 - The number of bodies to fit is the largest over all cameras' 2D files (it was the first camera's), so a person missing from the first view is no longer skipped.
 - A corrupt or incomplete 2D prediction file stops the fit with an error instead of silently dropping that camera.
+- A body point that lands exactly on a camera's plane no longer removes that camera from the fit, which could freeze a body in its start pose (most likely with a person beside a camera and world coordinates far from the origin).
 - Contact visualization in the Rerun `.rrd`; leaner output npz; browser-friendly debug videos.
 
 ### Visualization (ma_vis)
@@ -126,6 +128,8 @@
 - Calibration status, camera-rig 3D preview, up-axis controls; capture forms show a reference for each supported calibration format and gain a Camera FPS field.
 - New Task form: ma_masks gains "Identity repair" (Auto, On, Off) and "Number of people".
 - New ma_3d "Heavy occlusion-aware" toggle turns on `--occlusion-aware-weights`, `--tri-irls` and `--tri-outlier-gate` together.
+- The SAM 3 row of the data panel checks the Hugging Face sign-in and model access by itself and, when needed, shows a login command that needs no environment activated.
+- The Results page of a capture asks only for that capture's exportable sequences, instead of scanning every result folder on each visit.
 - Faster page loads (cache-first thumbnails) and UI polish.
 - Fixes: Tasks-to-Results opens the clicked sequence; captures created from per-camera videos now run (ma_cap failed with "camera dir not found"); deleting a queued task no longer still runs it; failed downloads and exports are no longer reported as success; the step panel's Stop button now stops the task (it only relabelled the step while the work kept running).
 - Security: the API refuses requests from other web origins (see Migration), and output HTML/SVG files open in a sandbox, also in a new tab.
@@ -133,7 +137,7 @@
 ### Containers
 
 - One Docker/Apptainer image for all five steps (`docker/`), used through the existing per-step `engine: docker|apptainer` keys; `engine`, `sif_path` and `docker_image` can now be set once in `global`. See `docker/README.md`.
-- Containerized steps mirror the conda layout: repo root bound at `/repo`, docker runs as your user (no root-owned outputs), apptainer uses `--nvccli` when `nvidia-container-cli` is available, and a relative `sif_path` resolves against the repo root.
+- Containerized steps mirror the conda layout: repo root bound at `/repo`, docker runs as your user (no root-owned outputs), apptainer uses `--nvccli` when `nvidia-container-cli` is available and can start a container on the machine (checked before each GPU step; else plain `--nv`), and a relative `sif_path` resolves against the repo root.
 - `pyarrow` is capped below 25 in the requirements and images: newer versions need numpy 2 at import time, so `rerun-sdk` (ma_vis) failed to import under the `numpy<2` pin. Image builds now fail on any package that installs but cannot import.
 - Installs pin the validated image: `requirements/constraints.txt` holds its exact package versions and is passed with `-c` to every pip layer (images and `docs/INSTALL.md`); sam2, sam3, detectron2 and pytorch_sdf are pinned by commit.
 
