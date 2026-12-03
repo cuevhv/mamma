@@ -63,8 +63,8 @@ def parser():
     args.add_argument('--dataset_name', type=str, default='', help='dataset name')
     args.add_argument('--camera_id', type=str, default='', help='camera id number')
     args.add_argument('--mask_path', type=str, default=None,
-                      help='folder with the person masks from ma_masks; without it, people are found '
-                           'with a detectron2 box detector')
+                      help='folder with the person masks from ma_masks; without it, one person per '
+                           'camera is found with the D-FINE-X box detector')
     args.add_argument('--video_fps', type=float, default=5.0, help='FPS for generated videos')
     args.add_argument('--cam_names', nargs='*', default=None, help='space-separated camera names (e.g., IOI_01 IOI_02)')
     args.add_argument('--disable-visualizations', '--disable_visualizations',
@@ -143,8 +143,7 @@ import tqdm
 import glob
 import numpy as np
 from pathlib import Path
-from utils.utils_detectron2 import DefaultPredictor_Lazy
-from detectron2.config import LazyConfig
+from PIL import Image
 from lib.datasets.vitdet_dataset import DEFAULT_MEAN, DEFAULT_STD
 from lib.datasets.utils_eval import gen_trans_from_patch_cv, expand_to_aspect_ratio
 from kornia.geometry.transform import warp_affine
@@ -153,6 +152,21 @@ from utils.post_video_from_imgs import process_sequence
 from utils.collage import labeled_collage
 from collections.abc import Mapping
 from omegaconf import OmegaConf, DictConfig, ListConfig
+
+
+# Person score for the boxes of standalone (no-mask) mode, on the detector's YOLO scale.
+_NO_MASK_PERSON_CONF = 0.5
+
+
+def _load_person_detector(device):
+    """The ma_masks person detector (D-FINE-X), loaded from its file so that no
+    package of the segmentation step has to be importable from here."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(_LANDMARKS_DIR), "segmentation", "core", "person_detector.py")
+    spec = importlib.util.spec_from_file_location("mamma_person_detector", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.DFineDetector(device=str(device))
 
 
 def _gpu_make_batch(frame_t, mask, boxes, cfg, device, mean_t, std_t):
@@ -244,6 +258,8 @@ def process_data(frame_source, detector, device, model, cfg, out_folder, save_ca
     else:
         people_ids = [1]
         mask = None
+    # Whether the network has a mask input (the released MammaNet does).
+    takes_mask = bool(cfg.model.get("use_mask", False))
 
     draw_uv = DrawUV(downsampled_verts_mat_path=downsampled_verts_pth)
 
@@ -293,21 +309,21 @@ def process_data(frame_source, detector, device, model, cfg, out_folder, save_ca
             body_contact = contact_per_body[body_id]
             body_floor_contact = floor_contact_per_body[body_id]
             if masks_path is None:
-                # Standalone (no-mask) mode: the detector finds the person box on
-                # a BGR frame; the crop itself is still warped on the GPU below.
-                img = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
-                det_out = detector(img)
-                det_instances = det_out['instances']
-                valid_idx = (det_instances.pred_classes==0) & (det_instances.scores > 0.5)
-                valid_scores = det_instances.scores[valid_idx].cpu().numpy()
-                boxes=det_instances.pred_boxes.tensor[valid_idx].cpu().numpy()
+                # Standalone (no-mask) mode: the detector finds the person boxes;
+                # the crop itself is still warped on the GPU below. A model with a
+                # mask input gets an empty mask.
+                dets = detector.detect(Image.fromarray(frame_rgb), _NO_MASK_PERSON_CONF)
+                boxes = np.array([d[0] for d in dets], np.float32).reshape(-1, 4)
+                valid_scores = np.array([d[1] for d in dets], np.float32)
                 boxes = boxes[np.argsort(-valid_scores)]  # shape (n, 4)
                 valid_scores = valid_scores[np.argsort(-valid_scores)]
+                if takes_mask and mask is None:
+                    mask = np.zeros(frame_rgb.shape[:2], np.uint8)
 
                 if len(boxes) > 0:
                     # NOTE: SIMPLEST ASSUMPTION THAT THE BODY IS AT THE CENTER OF THE IMAGE
                     boxes_center = (boxes[:, :2] + boxes[:, 2:])/2
-                    img_center = np.array(img.shape[:2][::-1])/2
+                    img_center = np.array(frame_rgb.shape[:2][::-1])/2
                     box2center_dist = np.linalg.norm(boxes_center - img_center, axis=1)
                     # pick the closest box to the center
                     boxes = boxes[np.argmin(box2center_dist)][None]
@@ -755,19 +771,13 @@ def main(args, out_folder, masks_folder, img_folder=None):
             forward = model
 
     # The detector only finds person boxes in standalone (no-mask) mode; in mask
-    # mode the boxes come from the segmentation masks, so the detector is never
-    # called. Skip building it then — loading cascade Mask-RCNN ViTDet-H is pure
-    # wasted startup (weights download + load) on every masked ma_2d run.
+    # mode the boxes come from the segmentation masks, so it is never built.
     detector = None
     if masks_folder is None:
-        # Resolve relative to this script (landmarks/) so the detector config
-        # is found whether launched from the repo root or from cwd=landmarks/.
-        cfg_path = os.path.join(_LANDMARKS_DIR, "configs/cascade_mask_rcnn_vitdet_h_75ep.py")
-        detectron2_cfg = LazyConfig.load(str(cfg_path))
-        detectron2_cfg.train.init_checkpoint = "https://dl.fbaipublicfiles.com/detectron2/ViTDet/COCO/cascade_mask_rcnn_vitdet_h/f328730692/model_final_f05665.pkl"
-        for i in range(3):
-            detectron2_cfg.model.roi_heads.box_predictors[i].test_score_thresh = 0.25
-        detector = DefaultPredictor_Lazy(detectron2_cfg)
+        logger.warning("ma_2d: no --mask_path given. One person per camera is processed, the one whose "
+                       "D-FINE-X box is nearest the image centre, without a person mask. Run ma_masks "
+                       "first for several people and for the best accuracy.")
+        detector = _load_person_detector(device)
 
     os.makedirs(out_folder, exist_ok=True)
 

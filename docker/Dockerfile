@@ -22,7 +22,7 @@
 # See docker/README.md for a full preset example (CLI + GUI usage).
 #
 # devel base (not runtime): the no-build-isolation pip layer compiles CUDA
-# kernels (detectron2, pytorch_sdf) and needs nvcc 12.4 — same toolkit the
+# kernels (pytorch_sdf) and needs nvcc 12.4 — same toolkit the
 # torch cu124 wheels target.
 FROM nvidia/cuda:12.4.1-devel-ubuntu22.04
 
@@ -86,7 +86,7 @@ RUN python -m pip install --upgrade pip "setuptools<81" wheel && \
 COPY requirements/requirements.txt requirements/constraints.txt /opt/mamma/requirements/
 RUN python -m pip install -r /opt/mamma/requirements/requirements.txt -c /opt/mamma/requirements/constraints.txt
 
-# CUDA-kernel layer (detectron2, pytorch_sdf). No GPU is visible during
+# CUDA-kernel layer (pytorch_sdf). No GPU is visible during
 # `docker build`, so tell the extensions to compile anyway and for which
 # architectures (Ampere/Ada/Hopper + PTX forward-compat).
 COPY requirements/requirements_no_build_isolation.txt /opt/mamma/requirements/requirements_no_build_isolation.txt

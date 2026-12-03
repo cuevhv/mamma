@@ -32,7 +32,7 @@ The pipeline runner calls `conda run`, so `conda` must be on `PATH` to run the p
 
 ### 1b. Make CUDA 12.4 reachable
 
-The pip layer in §1c compiles CUDA kernels (`detectron2`, `pytorch_sdf`), so the **CUDA 12.4 toolkit** must be on `PATH` *before* that step runs.
+The pip layer in §1c compiles a CUDA kernel (`pytorch_sdf`), so the **CUDA 12.4 toolkit** must be on `PATH` *before* that step runs.
 
 **Option A: system toolkit:**
 
@@ -64,7 +64,7 @@ pip install --no-build-isolation   -r requirements/requirements_no_build_isolati
 
 `requirements/constraints.txt` holds the exact versions of the validated image, so a new upstream release cannot change the env.
 
-Run this on the machine that will run the pipeline, with its GPU visible (on a cluster: inside a GPU job, not on the login node). The kernels compile for the GPUs visible at install time; with no GPU visible, detectron2 builds without its CUDA ops. To build without a GPU, prefix the second command with what the Dockerfile sets: `FORCE_CUDA=1 TORCH_CUDA_ARCH_LIST="8.0;8.6;8.9;9.0+PTX"`.
+Run this on the machine that will run the pipeline, with its GPU visible (on a cluster: inside a GPU job, not on the login node). The kernel compiles for the GPUs visible at install time. To build without a GPU, prefix the second command with what the Dockerfile sets: `FORCE_CUDA=1 TORCH_CUDA_ARCH_LIST="8.0;8.6;8.9;9.0+PTX"`.
 
 The env also bundles `nodejs=20`, Flask, and python-dotenv, so the GUI runs in the same env, no second env to manage.
 

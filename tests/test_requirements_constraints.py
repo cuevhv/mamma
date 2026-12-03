@@ -8,8 +8,8 @@ from packaging.utils import canonicalize_name
 
 REQ = Path(__file__).resolve().parents[1] / "requirements"
 FILES = ("requirements.txt", "requirements_no_build_isolation.txt", "requirements-vposer.txt", "requirements-gui.txt")
-# sam2/sam3 ask for iopath>=0.1.10, detectron2 (a later layer) installs 0.1.9: no single pin fits both.
-UNPINNED = {"iopath"}
+# Requirements that deliberately have no pin in constraints.txt.
+UNPINNED = set()
 
 
 def _lines(name):

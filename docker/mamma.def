@@ -87,7 +87,7 @@ From: nvidia/cuda:12.4.1-devel-ubuntu22.04
     # Main dependency layer (docs/INSTALL.md §1c, first half).
     python -m pip install -r /opt/mamma/requirements/requirements.txt -c /opt/mamma/requirements/constraints.txt
 
-    # CUDA-kernel layer (detectron2, pytorch_sdf): no GPU visible at build
+    # CUDA-kernel layer (pytorch_sdf): no GPU visible at build
     # time — force the compile and pick the target architectures.
     CUDA_HOME=/usr/local/cuda \
     FORCE_CUDA=1 \

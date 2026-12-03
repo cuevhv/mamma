@@ -249,8 +249,9 @@ Key arguments:
   pass `data/body_models/downsampled_verts/verts_512.pkl` (the bundled location).
 - `--mask_path`: folder of segmentation masks
   (`<mask_path>/<cam>/masks/mask_<frame>_<bodyid>.png`); one body is exported per
-  mask ID. If omitted, Detectron2 detects people online and keeps the single box
-  closest to the image center (single-person assumption).
+  mask ID. If omitted, the D-FINE-X box detector finds the people and ma_2d keeps the
+  single box closest to the image center (single-person assumption); the model then
+  gets an empty mask, so prefer the masks of ma_masks when you have them.
 - `--out_folder` (default `out`): outputs; with `--seq_name` set, results are
   scoped under `<out_folder>/<seq_name>/`.
 - `--cam_names IOI_01 IOI_02 …`: restrict to specific cameras.
@@ -272,7 +273,7 @@ python landmarks/run_ma_2d.py \
   --out_folder out
 ```
 
-Chained NPZ mode (consuming `ma_cap` output), with online Detectron2 detection:
+Chained NPZ mode (consuming `ma_cap` output), without masks (D-FINE-X box detection):
 
 ```bash
 python landmarks/run_ma_2d.py \
