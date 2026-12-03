@@ -95,6 +95,10 @@ export function Home({ onSubmitTask, onTaskSubmitted, onBrowseCaptures }: Props)
           <p className="text-foreground-muted text-sm mt-2 leading-relaxed">
             Assets that MAMMA needs at runtime. Some are open downloads, others require a free research account.
           </p>
+          <p className="text-foreground-muted text-sm mt-1.5 leading-relaxed">
+            Each component has its own license, listed in the License column. Please ensure compliance
+            with its terms.
+          </p>
         </div>
         <DataReadinessPanel />
       </section>
@@ -155,6 +159,12 @@ export function Home({ onSubmitTask, onTaskSubmitted, onBrowseCaptures }: Props)
             full license terms
           </a>
           {' '}for details.
+        </p>
+        <p className="text-foreground-muted text-sm mt-2 leading-relaxed">
+          To obtain the weights (.ckpt) of the MammaNet model licensed for commercial use, write to{' '}
+          <a href="mailto:smpl@max-planck-innovation.de" className="text-primary hover:underline">
+            smpl@max-planck-innovation.de
+          </a>.
         </p>
       </section>
 

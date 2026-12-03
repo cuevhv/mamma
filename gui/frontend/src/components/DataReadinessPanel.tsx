@@ -84,6 +84,9 @@ interface Asset {
   /** Visual group key from the backend. Empty string = default (top)
    *  section, no header. See SECTION_DEFS for the known groups. */
   group?: string;
+  /** Short licence name and the page that states it (both may be empty). */
+  license?: string;
+  license_url?: string;
   present: boolean;
   size_bytes: number;
   source: AssetSource;
@@ -398,6 +401,13 @@ export function DataReadinessPanel() {
           catch-all. */}
       {!isCollapsed && (
         <>
+          {/* Column captions, aligned with the cells of AssetRow. */}
+          <div className="px-5 py-1.5 flex items-center gap-3 border-b border-border-subtle text-foreground-faint text-[10px] uppercase tracking-[0.14em]">
+            <span className="flex-1">Component</span>
+            <span className="w-[150px] flex-shrink-0">License</span>
+            <span className="w-[60px] flex-shrink-0 text-right">Size</span>
+            <span className="w-[96px] flex-shrink-0" />
+          </div>
           <ul id="data-readiness-list" className="divide-y divide-border-subtle">
             {sections.map(section => (
               <li key={section.group || '__default'} className="contents">
@@ -546,6 +556,22 @@ function AssetRow({
               : hf.logged_in ? 'signed in · no access yet' : 'not signed in'}
           </span>
         )}
+        <span className="w-[150px] flex-shrink-0 text-[11px] truncate">
+          {asset.license && (asset.license_url ? (
+            <a
+              href={asset.license_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-foreground-muted hover:text-primary hover:underline"
+              title={`License of ${asset.label}: ${asset.license}. Opens the page that states it.`}
+            >
+              {asset.license}
+              <ExternalLink className="w-3 h-3 flex-shrink-0" />
+            </a>
+          ) : (
+            <span className="text-foreground-muted">{asset.license}</span>
+          ))}
+        </span>
         <span className="text-foreground-faint text-[11px] font-mono tabular-nums flex-shrink-0 w-[60px] text-right">
           {asset.present
             ? formatBytes(asset.size_bytes)

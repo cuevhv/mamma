@@ -142,6 +142,8 @@ class DataAsset:
     #   "mamma_assets" → "MAMMA assets"  (the MAMMA-specific weights & data)
     #   "training"     → "Training only" (used by landmarks/train.py)
     group: str = ""
+    license: str = ""          # short licence name, shown as a link
+    license_url: str = ""      # to the page that states it
 
 
 def _to_data_asset(a: _InstallationAsset) -> DataAsset:
@@ -167,6 +169,8 @@ def _to_data_asset(a: _InstallationAsset) -> DataAsset:
         size_hint_mb=a.size_hint_mb,
         optional=a.panel_optional,
         group=a.group,
+        license=a.license,
+        license_url=a.license_url,
     )
 
 
@@ -284,6 +288,8 @@ def _asset_record(asset: DataAsset) -> dict:
         "size_hint_mb": asset.size_hint_mb,
         "optional": asset.optional,
         "group": asset.group,
+        "license": asset.license,
+        "license_url": asset.license_url,
         "present": probe["present"],
         "size_bytes": probe["size_bytes"],
         "source": source_dict,

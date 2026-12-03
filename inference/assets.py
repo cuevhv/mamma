@@ -149,6 +149,8 @@ class InstallationAsset:
 
     # Provenance
     source: object = None                    # PublicSource | MpiSource | ...
+    license: str = ""                        # short name shown in the GUI ("Apache-2.0")
+    license_url: str = ""                    # the page that states it
 
     # Optional one-line note rendered above this asset's entry in the
     # generated `.env.example`. Use for values that aren't obvious
@@ -163,7 +165,9 @@ class InstallationAsset:
 ASSETS: Tuple[InstallationAsset, ...] = (
     InstallationAsset(
         id="person_detector",
-        label="D-FINE-X person detector",
+        label="D-FINE-X (COCO)",
+        license="Apache-2.0",
+        license_url="https://huggingface.co/ustc-community/dfine-xlarge-coco",
         purpose="ma_masks · person detection (sam2 / sam3)",
         group="detectors",
         size_hint_mb=240,
@@ -188,9 +192,12 @@ ASSETS: Tuple[InstallationAsset, ...] = (
     InstallationAsset(
         id="sam3",
         label="SAM 3",
+        license="SAM License",
+        license_url="https://github.com/facebookresearch/sam3/blob/main/LICENSE",
         purpose="ma_masks · SAM 3 backends (HF-gated)",
         group="segmenters",
         size_hint_mb=3300,
+        panel_optional=True,
         # No env_key: SAM 3 self-resolves through HuggingFace Hub:
         # the subprocess calls from_pretrained("facebook/sam3") which
         # downloads to ~/.cache/huggingface/hub on first use (gated,
@@ -221,10 +228,11 @@ ASSETS: Tuple[InstallationAsset, ...] = (
     InstallationAsset(
         id="sam2",
         label="SAM 2.1 (large)",
+        license="Apache-2.0",
+        license_url="https://github.com/facebookresearch/sam2/blob/main/LICENSE",
         purpose="ma_masks · default segmenter (sam2)",
         group="segmenters",
         size_hint_mb=856,
-        panel_optional=True,
         env_key="MAMMA_SAM2_CHECKPOINT",
         default="data/weights/sam2/sam2.1_hiera_large.pt",
         fs_kind="file",
@@ -249,6 +257,8 @@ ASSETS: Tuple[InstallationAsset, ...] = (
     InstallationAsset(
         id="smplx_locked_head",
         label="SMPL-X locked head",
+        license="SMPL-X License",
+        license_url="https://smpl-x.is.tue.mpg.de/modellicense.html",
         purpose="ma_3d · body model",
         group="body_models",
         size_hint_mb=95,
@@ -269,6 +279,8 @@ ASSETS: Tuple[InstallationAsset, ...] = (
     InstallationAsset(
         id="vposer",
         label="VPoser v2.05 pose prior",
+        license="VPoser License",
+        license_url="https://github.com/nghorbani/human_body_prior/blob/master/LICENSE",
         purpose="ma_3d · optional pose prior (vposer_recon_loss)",
         group="body_models",
         size_hint_mb=170,
@@ -297,6 +309,8 @@ ASSETS: Tuple[InstallationAsset, ...] = (
     InstallationAsset(
         id="downsampled_verts",
         label="Downsampled SMPL-X vertices",
+        license="MAMMA License",
+        license_url="https://mamma.is.tue.mpg.de/license.html",
         purpose="ma_3d · vertex downsampling",
         group="mamma_assets",
         size_hint_mb=20,
@@ -319,7 +333,9 @@ ASSETS: Tuple[InstallationAsset, ...] = (
     ),
     InstallationAsset(
         id="ma_2d_checkpoint",
-        label="MammaNet landmark .ckpt model file",
+        label="MammaNet .ckpt (research only)",
+        license="MAMMA License",
+        license_url="https://mamma.is.tue.mpg.de/license.html",
         purpose="ma_2d · trained landmark detector",
         group="mamma_assets",
         size_hint_mb=1600,
@@ -350,6 +366,8 @@ ASSETS: Tuple[InstallationAsset, ...] = (
     InstallationAsset(
         id="vitpose",
         label="ViTPose-B backbone",
+        license="Apache-2.0",
+        license_url="https://github.com/ViTAE-Transformer/ViTPose/blob/main/LICENSE",
         purpose="landmarks/train.py · pretrained ViT backbone",
         group="training",
         size_hint_mb=330,
