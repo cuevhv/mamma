@@ -1236,7 +1236,11 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
               more than one sequence (with a single sequence both orders are
               identical), so hide it otherwise. The sequenceMajor state keeps
               its value either way. */}
-          {selectedSeqNames.length > 1 && (
+          {selectedSeqNames.length > 1
+            // A cluster run has no order to choose: every sequence advances on
+            // its own. Same rule for the effective engine as the preset card.
+            && (overrides.global?.engine !== undefined
+                  ? overrides.global.engine : (digest?.global.engine ?? '')) !== 'cluster' && (
           <FieldRow label="Sequence order">
             <div className="flex flex-wrap gap-2">
               <label
