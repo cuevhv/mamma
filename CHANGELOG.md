@@ -111,6 +111,8 @@
 - A cancelled run exits with code 130 and no longer logs success; the cancellation does not carry over to the next run in the same process.
 - `--footage` with per-camera image folders creates an image capture (it was treated as a video capture and failed).
 - The cluster Tasks board reopens a step when DAGMan retries it, instead of keeping the failed state.
+- A MammaNet checkpoint named by an absolute path (`ma_2d.weights`, the New Task field) works on a cluster run: a file the cluster already reads is used where it is; any other file is copied to the cluster repo on the first submit and found there on the next ones. A checkpoint that exists on neither side stops the submit with a message.
+- A capture file that only this machine has (outside the repo, or in a folder the code sync skips) is uploaded with the submit. Before, the cluster was told to read it at its local path and the submit failed with `capture_json: file not found`.
 - `submit-remote --cfg <preset> --capture <capture>` runs the steps in the cluster profile's environment (its image or conda env), as the GUI does. Before, it kept the engine the preset names for this machine, so an example preset failed on the nodes at the first step.
 - Cluster login from the GUI: with no login open, *Save & test* answers at once with the terminal command to run (`python -m inference cluster connect <profile>`) instead of leaving ssh to ask for a password where nobody sees it. `cluster connect` prints a first line immediately and gives up on a login node that never answers. Calls from a terminal still let ssh ask.
 
