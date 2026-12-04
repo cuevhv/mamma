@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import logging
 import multiprocessing as mp
 import shutil
@@ -99,10 +100,17 @@ def _reencode_to_h264(path: Path) -> None:
             os.remove(tmp)
 
 
-def prepare_writer(frames: List[Path], output_path: Path, fps: float) -> tuple[cv2.VideoWriter, tuple[int, int]]:
-    first = cv2.imread(str(frames[0]), cv2.IMREAD_COLOR)
-    if first is None:
-        raise ValueError(f"Could not read image {frames[0]}")
+def _read_images(frames: List[Path]):
+    """Yield the image of each frame; one that cannot be read is skipped with a warning."""
+    for frame_path in frames:
+        img = cv2.imread(str(frame_path), cv2.IMREAD_COLOR)
+        if img is None:
+            logging.warning("Skipping unreadable image %s", frame_path)
+            continue
+        yield img
+
+
+def prepare_writer(first, output_path: Path, fps: float) -> tuple[cv2.VideoWriter, tuple[int, int]]:
     height, width = first.shape[:2]
     writer = cv2.VideoWriter(
         str(output_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height)
@@ -133,17 +141,22 @@ def process_body_camera(
         logging.info("Skipping existing video %s", output_path)
         return
 
-    writer, target_size = prepare_writer(frames, output_path, fps)
+    images = _read_images(frames)
+    first = next(images, None)
+    if first is None:
+        logging.warning("No readable frames for body %s in camera %s", body, camera.name)
+        return
+
+    writer, target_size = prepare_writer(first, output_path, fps)
     target_w, target_h = target_size
 
+    written = 0
     try:
-        for frame_path in frames:
-            img = cv2.imread(str(frame_path), cv2.IMREAD_COLOR)
-            if img is None:
-                raise ValueError(f"Could not read image {frame_path}")
+        for img in itertools.chain([first], images):
             if img.shape[1] != target_w or img.shape[0] != target_h:
                 img = cv2.resize(img, (target_w, target_h), interpolation=cv2.INTER_AREA)
             writer.write(img)
+            written += 1
     finally:
         writer.release()
 
@@ -152,7 +165,7 @@ def process_body_camera(
     logging.info(
         "Wrote %s (%d frames) for sequence %s body %s camera %s",
         output_path,
-        len(frames),
+        written,
         seq_name,
         body,
         camera.name,
