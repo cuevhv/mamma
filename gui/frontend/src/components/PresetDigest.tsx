@@ -647,9 +647,8 @@ export function PresetDigestCard({ digest, overrides, onOverridesChange, onPrese
                       are not supported. Setup guide: docs/CLUSTER.md.
                     </p>
                     <p className="text-[11px] text-foreground-muted leading-snug">
-                      The first submit to a cluster copies the model files (several GB) to its
-                      workspace. This can take several minutes, and the steps show as Waiting
-                      meanwhile. Later submits skip the copy.
+                      The first submit to a cluster copies the model files (several GB), so its
+                      steps show as Waiting for several minutes.
                     </p>
                     {effCluster && (
                       <div className="flex items-center gap-2 text-[12px]">
