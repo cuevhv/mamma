@@ -14,11 +14,13 @@ interface MultiSelectDropdownProps {
    *  names); with a filter active, the header row selects/deselects the
    *  matches only. */
   searchable?: boolean;
+  /** Locks the dropdown and shows this text in it: nothing to choose from yet. */
+  disabledText?: string;
 }
 
 export function MultiSelectDropdown({
   label, options, selected, onToggle, onSelectAll, onRemove, columns = 1,
-  placeholder = 'No items selected', searchable = false,
+  placeholder = 'No items selected', searchable = false, disabledText,
 }: MultiSelectDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -91,17 +93,19 @@ export function MultiSelectDropdown({
         {/* Trigger */}
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className="w-full bg-surface-2 border border-border rounded-md px-3 py-2 text-foreground text-sm focus:outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20 transition-colors hover:border-border-strong flex items-center justify-between"
+          disabled={!!disabledText}
+          className="w-full bg-surface-2 border border-border rounded-md px-3 py-2 text-foreground text-sm focus:outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20 transition-colors hover:border-border-strong disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:border-border flex items-center justify-between"
         >
           <span className="text-foreground-muted">
-            {selected.length === 0 ? placeholder.replace('No ', 'Select ').replace(' selected', '…')
+            {disabledText ? disabledText
+              : selected.length === 0 ? placeholder.replace('No ', 'Select ').replace(' selected', '…')
                                    : `${selected.length} selected`}
           </span>
           <ChevronDown className={`w-4 h-4 text-foreground-subtle transition-transform ${isOpen ? 'rotate-180' : ''}`} />
         </button>
 
         {/* Menu */}
-        {isOpen && (
+        {isOpen && !disabledText && (
           <div className="absolute z-30 mt-1 w-full bg-surface-2 border border-border rounded-md shadow-2xl shadow-black/60 max-h-72 overflow-y-auto">
             <div className="sticky top-0 z-10 bg-surface-2">
               {searchable && (

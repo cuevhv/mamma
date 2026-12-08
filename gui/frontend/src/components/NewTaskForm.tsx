@@ -1036,6 +1036,7 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
               <MultiSelectDropdown
                 label="Seq Names"
                 options={availableSeqNames}
+                disabledText={completed1 ? undefined : 'Pick or define a capture in Step 1 first'}
                 selected={selectedSeqNames}
                 onToggle={(n) => setSelectedSeqNames(prev => prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n])}
                 onSelectAll={() => setSelectedSeqNames(selectedSeqNames.length === availableSeqNames.length ? [] : [...availableSeqNames])}
@@ -1048,6 +1049,7 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
               <MultiSelectDropdown
                 label="Cameras"
                 options={availableCameras}
+                disabledText={completed1 ? undefined : 'Pick or define a capture in Step 1 first'}
                 selected={selectedCameras}
                 onToggle={(c) => setSelectedCameras(prev => prev.includes(c) ? prev.filter(x => x !== c) : [...prev, c])}
                 onSelectAll={() => setSelectedCameras(selectedCameras.length === availableCameras.length ? [] : [...availableCameras])}
