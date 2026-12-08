@@ -309,14 +309,14 @@ function LayoutGuide({ root, seqNames, cameras }: { root: string; seqNames: stri
     [`${root.replace(/\/+$/, '') || '<masks folder>'}/`, 'the folder you give above'],
     [`├─ ${seq}/`, 'one folder per sequence, named as in Seq Names'],
     [`│  ├─ ${cam1}/`, 'one folder per camera, named as in Cameras'],
-    ['│  │  └─ masks/', ''],
-    ['│  │     └─ masks.zip', 'all masks of this camera in one zip'],
+    ['│  │  └─ masks/', 'one zip or the PNG files, see below'],
     [`│  └─ ${cam2}/`, ''],
     ['│     └─ masks/', ''],
-    ['│        ├─ mask_0000_01.png', 'or the same pictures as single files'],
-    ['│        ├─ mask_0000_02.png', ''],
-    ['│        └─ mask_0001_01.png', ''],
     [`└─ ${seqNames[1] ?? '<next sequence>'}/`, ''],
+  ];
+  const masksFolder: [string, string][] = [
+    ['Either one zip', 'masks/\n└─ masks.zip'],
+    ['Or the PNG files', 'masks/\n├─ mask_0000_01.png\n├─ mask_0000_02.png\n└─ mask_0001_01.png'],
   ];
   return (
     <div className="rounded-md border border-border-subtle bg-surface-2/40 p-3 space-y-2.5 text-[11px] text-foreground-muted leading-relaxed">
@@ -327,6 +327,17 @@ function LayoutGuide({ root, seqNames, cameras }: { root: string; seqNames: stri
             <div key={i} className="flex items-baseline gap-4">
               <span className="font-mono text-foreground-subtle whitespace-pre text-[10.5px]">{path}</span>
               {note && <span className="text-foreground-faint whitespace-nowrap">{note}</span>}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div>
+        Each <span className="font-mono">masks/</span> folder holds one of the two:
+        <div className="mt-1 flex flex-wrap gap-x-12 gap-y-2">
+          {masksFolder.map(([label, tree]) => (
+            <div key={label}>
+              <div className="text-foreground">{label}</div>
+              <pre className="font-mono text-foreground-subtle text-[10.5px] leading-relaxed">{tree}</pre>
             </div>
           ))}
         </div>
