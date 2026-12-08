@@ -136,6 +136,11 @@ export function AdvancedSettings({
                   />
                   <Folder className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground-subtle pointer-events-none" />
                 </div>
+                {clusterRun && (
+                  <p className="text-foreground-faint text-[11px] leading-snug">
+                    Cluster task: the cluster must be able to read this folder. Type its path as this machine sees it or as the cluster sees it.
+                  </p>
+                )}
                 {sources.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-foreground-faint text-[11px]">Masks of an earlier task:</span>
