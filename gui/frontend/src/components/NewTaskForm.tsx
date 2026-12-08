@@ -25,6 +25,7 @@ import { PresetPicker } from './PresetPicker';
 import { stepLabel } from './shared/stepLabels';
 import { formatTaskId } from './shared/formatTaskId';
 import { CreateField, FieldRow, FootageHint, CalibrationHint } from './shared/CreateCaptureFields';
+import { AdvancedSettings } from './AdvancedSettings';
 
 const DEFAULT_CAMERAS = Array.from({ length: 33 }, (_, i) => `IOI_${String(i + 1).padStart(2, '0')}`);
 
@@ -278,6 +279,12 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
   // — finish each sequence end-to-end before the next, so the user
   // sees a complete result for sequence 1 before sequence 2 starts.
   const [sequenceMajor, setSequenceMajor] = useState(true);
+
+  // Advanced settings. "Use existing masks": the mask step does not run and
+  // ma_2d reads the given folder (ma_2d.ma_masks_dir).
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [useExistingMasks, setUseExistingMasks] = useState(false);
+  const [masksDir, setMasksDir] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -640,6 +647,13 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
     });
   }, []);
 
+  const masksReused = !isReRun && useExistingMasks;
+  // The steps that run: the ticked ones, without ma_masks while existing masks are read.
+  const stepOn = (name: string) => !!stepEnabled[name] && !(masksReused && name === 'ma_masks');
+  const overridesToSend: PresetOverrides = masksReused
+    ? { ...overrides, ma_2d: { ...overrides.ma_2d, ma_masks_dir: masksDir.trim() } }
+    : overrides;
+
   const submit = async (overwriteOnConflict: boolean = false) => {
     if (submitting) return;
     if (!digest) { toast.error('Pick a preset first'); return; }
@@ -647,8 +661,13 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
     if (selectedSeqNames.length === 0) { toast.error('Select at least one sequence'); return; }
     // Re-run: no cameras would fall back to all of the capture's, not the run's.
     if (isReRun && reRunCameras.length > 0 && selectedCameras.length === 0) { toast.error('Select at least one camera'); return; }
-    const processes = digest.steps.filter(s => stepEnabled[s.name]).map(s => s.name);
+    const processes = digest.steps.filter(s => stepOn(s.name)).map(s => s.name);
     if (processes.length === 0) { toast.error('All steps are disabled — pick at least one'); return; }
+    if (masksReused && !masksDir.trim()) {
+      setAdvancedOpen(true);
+      toast.error('Advanced settings: give the folder of your existing masks, or turn "Use existing masks" off');
+      return;
+    }
     // Re-run: at least one step must be picked to run.
     const reRunArr = isReRun ? [...forceSteps].filter(s => processes.includes(s)) : [];
     if (isReRun && reRunArr.length === 0) { toast.error('Pick at least one step to re-run'); return; }
@@ -690,7 +709,7 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
           outputId: outputIdToSend,
           processes: processesToSend,
           reuseInputsFrom: reuseToSend,
-          taskOverrides: overrides,
+          taskOverrides: overridesToSend,
           sequenceMajor,
         }),
       });
@@ -722,7 +741,7 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
     if (!digest) { toast.error('Pick a preset first'); return; }
     if (selectedSeqNames.length === 0) { toast.error('Select at least one sequence'); return; }
     if (!captureJsonPath) { toast.error('Pick or save a capture first to preview commands'); return; }
-    const processes = digest.steps.filter(s => stepEnabled[s.name]).map(s => s.name);
+    const processes = digest.steps.filter(s => stepOn(s.name)).map(s => s.name);
     setCmdPreview({ open: true, loading: true, error: null, data: null, focusStep });
     try {
       const res = await fetch('/api/tasks/preview-commands', {
@@ -731,7 +750,7 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
           captureJsonPath, taskJsonPath: digest.path,
           seqNames: selectedSeqNames, cameras: selectedCameras,
           outputDir, outputId, processes,
-          taskOverrides: overrides, sequenceMajor,
+          taskOverrides: overridesToSend, sequenceMajor,
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -1163,7 +1182,9 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
                     const shown = isReRun ? digest.steps.filter(s => stepEnabled[s.name]) : digest.steps;
                     return shown.map(step => {
                       const { status, doneCount, total } = stepDoneStatus(activeGroup, selectedSeqNames, step.name);
-                      const on = isReRun ? forceSteps.has(step.name) : !!stepEnabled[step.name];
+                      const on = isReRun ? forceSteps.has(step.name) : stepOn(step.name);
+                      // Existing masks are read, so the mask step cannot be ticked.
+                      const replaced = masksReused && step.name === 'ma_masks';
                       const toggle = (checked: boolean) => {
                         if (step.name === 'ma_cap' && !checked) dropFrameRangeOverride();
                         if (!isReRun) { setStepEnabled(prev => ({ ...prev, [step.name]: checked })); return; }
@@ -1184,21 +1205,30 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
                       return (
                         <label
                           key={step.name}
-                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs cursor-pointer transition-colors ${
-                            on
-                              ? 'bg-primary-muted border-primary/40 text-primary'
-                              : 'bg-surface-2 border-border text-foreground-muted hover:border-border-strong hover:text-foreground'
+                          title={replaced ? 'Not run: this task reads existing masks (Advanced settings).' : undefined}
+                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs transition-colors ${
+                            replaced
+                              ? 'bg-surface-2 border-border text-foreground-faint cursor-not-allowed'
+                              : on
+                                ? 'bg-primary-muted border-primary/40 text-primary cursor-pointer'
+                                : 'bg-surface-2 border-border text-foreground-muted hover:border-border-strong hover:text-foreground cursor-pointer'
                           }`}
                         >
                           <input
                             type="checkbox"
                             checked={on}
+                            disabled={replaced}
                             onChange={(e) => toggle(e.target.checked)}
                             className="w-3 h-3 accent-primary"
                           />
                           <span>{stepLabel(step.name)}</span>
                           <span className="text-[10px] opacity-60 font-mono">{step.name}</span>
-                          {status === 'all' && (
+                          {replaced && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider border border-border text-foreground-muted">
+                              existing masks
+                            </span>
+                          )}
+                          {!replaced && status === 'all' && (
                             <span
                               className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider bg-status-completed-bg border border-status-completed/35 text-status-completed"
                               title={isReRun
@@ -1208,7 +1238,7 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
                               ✓ done
                             </span>
                           )}
-                          {status === 'partial' && (
+                          {!replaced && status === 'partial' && (
                             <span
                               className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider bg-status-pending-bg border border-status-pending/35 text-status-pending"
                               title={`Done for ${doneCount}/${total} chosen sequences.`}
@@ -1221,6 +1251,24 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
                     });
                   })()}
                 </div>
+                {/* ma_2d always reads masks: say so when this task has no source for them. */}
+                {!isReRun && stepOn('ma_2d') && !stepOn('ma_masks') && !masksReused
+                  && digest.steps.some(s => s.name === 'ma_masks')
+                  && stepDoneStatus(runGroups.find(g => g.outputId === outputId) ?? null, selectedSeqNames, 'ma_masks').status !== 'all' && (
+                  <div className="flex items-start gap-1.5 text-yellow-400 text-xs">
+                    <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                    <span>
+                      {stepLabel('ma_2d')} needs masks: tick {stepLabel('ma_masks')} or{' '}
+                      <button
+                        type="button"
+                        onClick={() => { setUseExistingMasks(true); setAdvancedOpen(true); }}
+                        className="text-primary hover:underline font-medium"
+                      >
+                        use existing masks
+                      </button>.
+                    </span>
+                  </div>
+                )}
                 {isReRun && (
                   <p className="text-foreground-faint text-[11px] leading-snug">
                     Checked steps run under a new run id with the edited config; the unchecked earlier steps are read
@@ -1287,6 +1335,31 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
               </label>
             </div>
           </FieldRow>
+          )}
+
+          {/* Advanced settings. Not in Re-run, which reads the unchecked steps
+              from its source run already. */}
+          {!isReRun && digest && (
+            <AdvancedSettings
+              open={advancedOpen}
+              onOpenChange={setAdvancedOpen}
+              useMasks={useExistingMasks}
+              onUseMasksChange={setUseExistingMasks}
+              masksDir={masksDir}
+              onMasksDirChange={setMasksDir}
+              seqNames={selectedSeqNames}
+              cameras={selectedCameras.length > 0 ? selectedCameras : availableCameras}
+              sources={runGroups.flatMap(g => {
+                const done = selectedSeqNames.filter(s => (g.stepsDone[s] ?? []).includes('ma_masks')).length;
+                return done > 0 && g.datasetName
+                  ? [{ outputId: g.outputId, dir: `${g.outputDir.replace(/\/+$/, '')}/ma_masks/${g.outputId}/${g.datasetName}`, done, total: selectedSeqNames.length }]
+                  : [];
+              })}
+              clusterRun={(overrides.global?.engine !== undefined
+                ? overrides.global.engine : (digest.global.engine ?? '')) === 'cluster'}
+              onDropCameras={(drop) => setSelectedCameras(
+                (selectedCameras.length > 0 ? selectedCameras : availableCameras).filter(c => !drop.includes(c)))}
+            />
           )}
 
           {/* Overwrite confirm — appears when the first Run attempt

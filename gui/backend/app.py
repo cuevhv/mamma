@@ -313,6 +313,11 @@ _register_dataset_downloader(app)
 from exporter import register_routes as _register_exporter  # noqa: E402
 _register_exporter(app)
 
+# Check of a folder with existing masks (New Task → Run details → Advanced
+# settings). Self-contained module: registers /api/masks/check.
+from masks_check import register_routes as _register_masks_check  # noqa: E402
+_register_masks_check(app)
+
 
 # ---------------------------------------------------------------------------
 # Task queue + coordinator
