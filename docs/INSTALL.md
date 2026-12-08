@@ -98,8 +98,6 @@ data/
     └── hrnet/...                  # training-only (HRNet variant)
 ```
 
-<!-- TODO: link to the SMPL-X locked-head model + downsampled-verts download page once it's public. -->
-
 ### Manual fallback (no GUI, no scripts)
 
 SAM 2 is public and can be wget'd directly. The D-FINE person detector needs no

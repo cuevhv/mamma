@@ -189,12 +189,6 @@ Both can also be downloaded from the GUI's *MAMMA Datasets* panel. Per-dataset s
 
 ---
 
-## TODO
-
-- [ ] Release the evaluation scripts (2D landmark + benchmark evaluation) and the processed evaluation datasets.
-
----
-
 ## Citation
 
 ```
