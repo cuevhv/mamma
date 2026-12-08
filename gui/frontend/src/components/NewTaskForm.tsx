@@ -143,6 +143,14 @@ export interface ReRunInit {
   seqNames: string[];
 }
 
+/** The steps whose results each step reads. Mirrors _STEP_INPUT_DIRS in gui/backend/app.py. */
+const STEP_READS: Record<string, string[]> = {
+  ma_masks: ['ma_cap'],
+  ma_2d: ['ma_cap', 'ma_masks'],
+  ma_3d: ['ma_cap', 'ma_2d'],
+  ma_vis: ['ma_cap', 'ma_2d', 'ma_3d'],
+};
+
 /** Steps that depend (transitively) on `stepName`, given the digest's
  *  per-step `dependencies`. Used to auto-include downstream steps when an
  *  upstream one is marked for re-run (e.g. ma_3d → ma_vis). */
@@ -1251,24 +1259,41 @@ export function NewTaskForm({ onSubmitted, reRunInit }: Props) {
                     });
                   })()}
                 </div>
-                {/* ma_2d always reads masks: say so when this task has no source for them. */}
-                {!isReRun && stepOn('ma_2d') && !stepOn('ma_masks') && !masksReused
-                  && digest.steps.some(s => s.name === 'ma_masks')
-                  && stepDoneStatus(runGroups.find(g => g.outputId === outputId) ?? null, selectedSeqNames, 'ma_masks').status !== 'all' && (
-                  <div className="flex items-start gap-1.5 text-yellow-400 text-xs">
-                    <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                    <span>
-                      {stepLabel('ma_2d')} needs masks: tick {stepLabel('ma_masks')} or{' '}
-                      <button
-                        type="button"
-                        onClick={() => { setUseExistingMasks(true); setAdvancedOpen(true); }}
-                        className="text-primary hover:underline font-medium"
-                      >
-                        use existing masks
-                      </button>.
-                    </span>
-                  </div>
-                )}
+                {/* A ticked step reads results this task neither makes nor finds: name them.
+                    Found means: done for every selected sequence in the task of Output ID,
+                    or, for masks, given through "Use existing masks". */}
+                {!isReRun && (() => {
+                  const group = runGroups.find(g => g.outputId === outputId) ?? null;
+                  const has = (dep: string) => stepOn(dep) || (dep === 'ma_masks' && masksReused)
+                    || stepDoneStatus(group, selectedSeqNames, dep).status === 'all';
+                  const lacking = digest.steps.filter(s => stepOn(s.name) && (STEP_READS[s.name] ?? []).some(d => !has(d)));
+                  const missing = digest.steps.map(s => s.name)
+                    .filter(d => !has(d) && lacking.some(s => STEP_READS[s.name].includes(d)));
+                  if (missing.length === 0) return null;
+                  const subject = lacking.length === 1 ? `${stepLabel(lacking[0].name)} needs` : 'The selected steps need';
+                  const names = missing.map(stepLabel);
+                  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+                  const it = missing.length === 1 ? 'it' : 'them';
+                  return (
+                    <div className="flex items-start gap-1.5 text-yellow-400 text-xs">
+                      <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                      {missing.length === 1 && missing[0] === 'ma_masks' ? (
+                        <span>
+                          {subject} masks: tick {stepLabel('ma_masks')} or{' '}
+                          <button
+                            type="button"
+                            onClick={() => { setUseExistingMasks(true); setAdvancedOpen(true); }}
+                            className="text-primary hover:underline font-medium"
+                          >
+                            use existing masks
+                          </button>.
+                        </span>
+                      ) : (
+                        <span>{subject} {list}: tick {it} or set the Output ID of a task that has {it}.</span>
+                      )}
+                    </div>
+                  );
+                })()}
                 {isReRun && (
                   <p className="text-foreground-faint text-[11px] leading-snug">
                     Checked steps run under a new run id with the edited config; the unchecked earlier steps are read
