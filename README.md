@@ -15,7 +15,7 @@ Hanz Cuevas Velasquez<sup>1\*</sup>, Anastasios Yiannakidis<sup>1\*</sup>, Soyon
 </div>
 
 ## News
-- [2026-10] v1.1.0: robustness and speed improvements, animation exports ([changelog](CHANGELOG.md))
+- [2026-12] v1.1.0: GUI & UX improvements, robustness, animation exports ([changelog](CHANGELOG.md))
 - [2026-06] 🎉 MAMMA being presented at CVPR 2026
 - [2026-06] Code released (inference + training)
 
@@ -135,14 +135,25 @@ The `.npz` needs nothing beyond the `mamma` env; the rigged formats use a portab
 
 ## GUI
 
-Browser UI for submitting and inspecting runs. It uses the same `mamma` python env.
+From the first download to the exported animation, all in the browser. It runs the same pipeline as the command line.
+
+With the GUI you can:
+
+1. **Download the weights and data:** model weights, body models, and the MAMMA datasets.
+2. **Add your footage** and its calibration.
+3. **Run** a preset and follow each step live, with its logs.
+4. **Check the result:** videos and a 3D viewer of the fitted bodies.
+5. **Export the animation:** npz, FBX, Alembic, BVH or USD.
+
+![MAMMA GUI](gui/assets/gui_overview.jpg)
 
 ```bash
-gui/scripts/dev.sh        # dev: Flask :8000 + Vite :3000 (auto-reload)
-gui/scripts/prod.sh       # prod: single Flask process on :8000
+conda activate mamma        # or the GUI-only environment (see the full GUI guide)
+gui/scripts/dev.sh          # development mode; then open http://localhost:3000
 ```
 
-Setup and deployment: [`gui/README.md`](gui/README.md).
+- **First time?** On the **Home** page, click **Run demo**.
+- **Full guide:** [`gui/README.md`](gui/README.md) (install, page tour, your own footage, cluster runs, troubleshooting).
 
 ---
 
