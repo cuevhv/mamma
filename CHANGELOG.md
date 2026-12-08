@@ -135,6 +135,7 @@
 - New Task form: preset editor with common settings and command preview, frame-range editing.
 - Calibration status, camera-rig 3D preview, up-axis controls; capture forms show a reference for each supported calibration format and gain a Camera FPS field.
 - New Task form: ma_masks gains "Identity repair" (Auto, On, Off) and "Number of people".
+- New Task form: "Advanced settings" with "Use existing masks": the task skips ma_masks and ma_2d reads masks made by an earlier task or another tool (`ma_2d.ma_masks_dir`). The form shows the accepted folder layout and checks the folder against the selected sequences and cameras. Run steps warns when 2D Landmarks is selected with no masks to read.
 - New ma_3d "Heavy occlusion-aware" toggle turns on `--occlusion-aware-weights`, `--tri-irls` and `--tri-outlier-gate` together.
 - The SAM 3 row of the data panel checks the Hugging Face sign-in and model access by itself and, when needed, shows a login command that needs no environment activated.
 - The Results page of a capture asks only for that capture's exportable sequences, instead of scanning every result folder on each visit.
