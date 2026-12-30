@@ -71,6 +71,21 @@ class TestVideoFrameReader:
         assert isinstance(img, Image.Image)
         assert img.size == (64, 64)
 
+    def test_failed_backward_seek_reopens_and_decodes(self, synthetic_video):
+        from unittest.mock import Mock
+
+        reader = VideoFrameReader(synthetic_video, start=2, end=9)
+        try:
+            expected = [reader.read_bgr(i) for i in range(5)]
+            original = reader._capture
+            reader._capture = Mock(wraps=original)
+            reader._capture.set.return_value = False
+            np.testing.assert_array_equal(reader.read_bgr(1), expected[1])
+            np.testing.assert_array_equal(reader.read_bgr(3), expected[3])
+            assert not original.isOpened()
+        finally:
+            reader.close()
+
     def test_out_of_range_raises(self, synthetic_video):
         reader = VideoFrameReader(synthetic_video)
         with pytest.raises(IndexError):
