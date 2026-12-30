@@ -101,8 +101,14 @@ class VideoFrameReader:
             # Behind the cursor -> jump back with a seek; otherwise drop the
             # frames in between with grab() (no array copy) until we line up.
             if target < self._next_global:
-                self._capture.set(cv2.CAP_PROP_POS_FRAMES, target)
-                self._next_global = target
+                if self._capture.set(cv2.CAP_PROP_POS_FRAMES, target):
+                    self._next_global = target
+                else:
+                    # Some decoders cannot seek. Reopen at frame zero and
+                    # let the normal forward path advance to the target.
+                    self._capture.release()
+                    self._capture = None
+                    self._open()
             for _ in range(target - self._next_global):
                 if not self._capture.grab():
                     raise RuntimeError(
