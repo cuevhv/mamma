@@ -17,7 +17,7 @@ The scale factor applied to ``(x - pp_x, y - pp_y)`` is::
     1 + rad_1 * d^2 + rad_2 * d^4 + rad_3 * d^6      where d^2 = (x-pp_x)^2 + (y-pp_y)^2
 
 This module memoizes the ``(map_x, map_y)`` arrays per camera so the
-3M-point meshgrid is built once per (camera, resolution) and reused for
+3M-point meshgrid is built once per calibration and resolution and reused for
 every frame — important when processing 1000+ frames × 30+ cameras.
 """
 from __future__ import annotations
@@ -30,7 +30,8 @@ import numpy as np
 from .calibration import Camera
 
 
-_CACHE: Dict[Tuple[str, str, int, int], Tuple[np.ndarray, np.ndarray]] = {}
+_Maps = Tuple[np.ndarray, np.ndarray]
+_CACHE: Dict[Tuple[str, str, int, int], Tuple[Tuple[float, ...], _Maps]] = {}
 _CACHE_LOCK = threading.Lock()
 
 
@@ -84,12 +85,15 @@ def get_maps(camera: Camera) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         int(camera.width),
         int(camera.height),
     )
+    # Recalibration can change coefficients without changing the camera
+    # name or resolution. Keep only the latest maps for each key.
+    coeffs = tuple(camera.distortion_coeffs)
     with _CACHE_LOCK:
         cached = _CACHE.get(key)
-        if cached is not None:
-            return cached
+        if cached is not None and cached[0] == coeffs:
+            return cached[1]
         maps = _build_maps(camera)
-        _CACHE[key] = maps
+        _CACHE[key] = (coeffs, maps)
     return maps
 
 
